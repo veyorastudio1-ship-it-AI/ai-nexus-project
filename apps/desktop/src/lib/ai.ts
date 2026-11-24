@@ -1,8 +1,16 @@
+export type AIMessageRole = "system" | "user" | "assistant";
+
+export interface AIMessage {
+  role: AIMessageRole;
+  content: string;
+}
+
 export interface AIRequest {
   baseUrl: string;
   apiKey: string;
   model: string;
-  prompt: string;
+  prompt?: string;
+  messages?: AIMessage[];
   systemPrompt?: string;
 }
 
@@ -16,6 +24,23 @@ export async function sendAIRequest(
 ): Promise<AIResponse> {
   const baseUrl = request.baseUrl.replace(/\/+$/, "");
 
+  const conversationMessages: AIMessage[] = request.messages
+    ? [...request.messages]
+    : request.prompt
+      ? [{ role: "user", content: request.prompt }]
+      : [];
+
+  if (conversationMessages.length === 0) {
+    throw new Error("AI request requires a prompt or conversation messages.");
+  }
+
+  const messages: AIMessage[] = [
+    ...(request.systemPrompt
+      ? [{ role: "system" as const, content: request.systemPrompt }]
+      : []),
+    ...conversationMessages,
+  ];
+
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -24,12 +49,7 @@ export async function sendAIRequest(
     },
     body: JSON.stringify({
       model: request.model,
-      messages: [
-        ...(request.systemPrompt
-          ? [{ role: "system", content: request.systemPrompt }]
-          : []),
-        { role: "user", content: request.prompt },
-      ],
+      messages,
       temperature: 0.7,
     }),
   });

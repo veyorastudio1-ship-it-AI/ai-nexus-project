@@ -1,4 +1,4 @@
-
+﻿
 import Database from "@tauri-apps/plugin-sql";
 
 let database: Database | null = null;
@@ -19,6 +19,21 @@ export interface KnowledgeItem {
   created_at: string;
 }
 
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface ProjectContext {
+  project_id: string;
+  objective: string;
+  background: string;
+  instructions: string;
+  updated_at: string;
+}
 export async function initDatabase(): Promise<Database> {
   if (database) return database;
 
@@ -64,6 +79,26 @@ export async function initDatabase(): Promise<Database> {
     )
   `);
 
+  await database.execute(`
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await database.execute(`
+    CREATE TABLE IF NOT EXISTS project_contexts (
+      project_id TEXT PRIMARY KEY,
+      objective TEXT DEFAULT '',
+      background TEXT DEFAULT '',
+      instructions TEXT DEFAULT '',
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
   return database;
 }
 
@@ -244,5 +279,114 @@ export async function deleteAIConnection(id: string): Promise<void> {
   await db.execute(
     "DELETE FROM ai_connections WHERE id = $1",
     [id]
+  );
+}
+export async function getProjects(): Promise<Project[]> {
+  const db = await initDatabase();
+
+  return await db.select<Project[]>(
+    "SELECT * FROM projects ORDER BY created_at DESC"
+  );
+}
+export async function addProject(
+  name: string,
+  description: string
+): Promise<void> {
+  const db = await initDatabase();
+  const id = crypto.randomUUID();
+
+  await db.execute(
+    `INSERT INTO projects (id, name, description)
+     VALUES ($1, $2, $3)`,
+    [id, name.trim(), description.trim()]
+  );
+}
+export async function updateProject(
+  id: string,
+  name: string,
+  description: string,
+  status: string
+): Promise<void> {
+  const db = await initDatabase();
+
+  await db.execute(
+    `UPDATE projects
+     SET name = $1,
+         description = $2,
+         status = $3,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = $4`,
+    [name.trim(), description.trim(), status, id]
+  );
+}
+export async function deleteProject(id: string): Promise<void> {
+  const db = await initDatabase();
+
+  await db.execute(
+    "DELETE FROM project_contexts WHERE project_id = $1",
+    [id]
+  );
+
+  await db.execute(
+    "DELETE FROM projects WHERE id = $1",
+    [id]
+  );
+}
+export async function getProjectContext(
+  projectId: string
+): Promise<ProjectContext | null> {
+  const db = await initDatabase();
+
+  const result = await db.select<ProjectContext[]>(
+    "SELECT * FROM project_contexts WHERE project_id = $1",
+    [projectId]
+  );
+
+  return result.length > 0 ? result[0] : null;
+}
+
+export async function saveProjectContext(
+  projectId: string,
+  objective: string,
+  background: string,
+  instructions: string
+): Promise<void> {
+  const db = await initDatabase();
+
+  await db.execute(
+    `INSERT INTO project_contexts (project_id, objective, background, instructions)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT(project_id) DO UPDATE SET
+       objective = $2,
+       background = $3,
+       instructions = $4,
+       updated_at = CURRENT_TIMESTAMP`,
+    [projectId, objective.trim(), background.trim(), instructions.trim()]
+  );
+}
+export async function getAppSetting(key: string): Promise<string | null> {
+  const db = await initDatabase();
+
+  const result = await db.select<{ value: string }[]>(
+    "SELECT value FROM app_settings WHERE key = $1",
+    [key]
+  );
+
+  return result.length > 0 ? result[0].value : null;
+}
+
+export async function setAppSetting(
+  key: string,
+  value: string
+): Promise<void> {
+  const db = await initDatabase();
+
+  await db.execute(
+    `INSERT INTO app_settings (key, value, updated_at)
+     VALUES ($1, $2, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET
+       value = $2,
+       updated_at = CURRENT_TIMESTAMP`,
+    [key, value]
   );
 }

@@ -1,4 +1,4 @@
-# AI Nexus
+﻿# AI Nexus
 
 **Connect Knowledge. Empower Every AI.**
 
@@ -79,6 +79,48 @@ git push -u origin main
 
 Replace `YOUR-USERNAME` with the GitHub account that will own the repository.
 
+## Using AI Nexus Context Builder
+
+AI Nexus Context Builder allows you to selectively provide additional information to an AI during a conversation. You can control which context sources are included in your request.
+
+### Context Sources
+
+- **Project Context** — Provides project-specific objectives, background, and instructions.
+- **Shared Memory** — Provides stored memories, facts, preferences, and decisions that may be useful across conversations or projects.
+- **Knowledge Library** — Provides reference materials, documentation, technical notes, specifications, and other stored knowledge.
+- **System Prompt** — Allows you to provide additional instructions directly.
+
+### Shared Memory vs. Knowledge Library
+
+Shared Memory and Knowledge Library serve different purposes:
+
+- **Shared Memory** is intended for information you want an AI to remember and use as context, such as preferences, decisions, important facts, or recurring requirements.
+- **Knowledge Library** is intended for reference material, such as documentation, guides, technical information, specifications, and source materials.
+
+### Using Context Toggles
+
+The **Use Shared Memory** and **Use Knowledge Library** options control whether their respective content is included in the AI request.
+
+You can enable either option independently or enable both at the same time. Enabling both is supported and intended when your task requires both stored context and reference information.
+
+| Shared Memory | Knowledge Library | Recommended use |
+|---|---|---|
+| OFF | OFF | General questions or tasks that do not require stored information |
+| ON | OFF | Tasks requiring stored preferences, facts, or previous decisions |
+| OFF | ON | Tasks requiring documentation or reference materials |
+| ON | ON | Complex projects, coding tasks, or work requiring both previous context and documentation |
+
+When both options are enabled, AI Nexus combines the selected context sources into the request sent to the selected AI. They complement each other and are not mutually exclusive.
+
+### Important Considerations
+
+- Enabling a context source may increase the amount of information sent to the AI.
+- Larger context may increase token usage, API costs, or encounter provider context limits.
+- Stored information may contain duplicate, outdated, or conflicting content.
+- Only enable context sources that are relevant to your current task.
+- Review stored information periodically to maintain its accuracy and usefulness.
+
+These options provide control over the information supplied to AI providers. They do not mean that AI Nexus is running multiple AI agents simultaneously.
 ## Roadmap
 
 - [x] Establish project identity and initial repository structure
@@ -94,3 +136,4 @@ Replace `YOUR-USERNAME` with the GitHub account that will own the repository.
 ## License
 
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+

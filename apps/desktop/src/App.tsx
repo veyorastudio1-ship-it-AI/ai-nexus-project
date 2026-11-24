@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Brain,
   Library,
+  FolderKanban,
   PlugZap,
   Settings2,
   Sparkles,
@@ -21,6 +22,8 @@ import {
 
 import {
   initDatabase,
+  getAppSetting,
+  setAppSetting,
   getMemories,
   addMemory,
   updateMemory,
@@ -34,10 +37,21 @@ import {
   updateAIConnection,
   setAIConnectionActive,
   deleteAIConnection,
+  getProjects,
+  addProject,
+  updateProject,
+  deleteProject,
+  getProjectContext,
+  saveProjectContext,
+  type ProjectContext,
+  type Project,
   type MemoryItem,
   type KnowledgeItem,
   type AIConnection,
 } from "./lib/database";
+
+import { routeAIRequest } from "./lib/aiRouter";
+import { translate, type Language, type TranslationKey } from "./i18n";
 
 import {
   saveApiKey,
@@ -46,7 +60,7 @@ import {
 } from "./lib/secureStorage";
 
 type NavItem =
-  | "overview"
+  | "overview" | "playground" | "projects"
   | "memory"
   | "knowledge"
   | "connections"
@@ -55,21 +69,47 @@ type NavItem =
 type DatabaseStatus = "connecting" | "ready" | "error";
 
 const navItems = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "memory", label: "Shared Memory", icon: Brain },
-  { id: "knowledge", label: "Knowledge Library", icon: Library },
-  { id: "connections", label: "AI Connections", icon: PlugZap },
-  { id: "settings", label: "Settings", icon: Settings2 },
+  { id: "overview", labelKey: "nav.overview", icon: LayoutDashboard },
+  { id: "playground", labelKey: "nav.playground", icon: Sparkles },
+  { id: "projects", labelKey: "nav.projects", icon: FolderKanban },
+  { id: "memory", labelKey: "nav.memory", icon: Brain },
+  { id: "knowledge", labelKey: "nav.knowledge", icon: Library },
+  { id: "connections", labelKey: "nav.connections", icon: PlugZap },
+  { id: "settings", labelKey: "nav.settings", icon: Settings2 },
 ] as const;
 
 export default function App() {
   const [active, setActive] = useState<NavItem>("overview");
+  const [language, setLanguage] = useState<Language>("en");
+  const [languageError, setLanguageError] = useState("");
+  const t = (key: TranslationKey) => translate(language, key);
+  async function changeLanguage(next: Language) {
+    setLanguage(next);
+    setLanguageError("");
+    try {
+      await setAppSetting("language", next);
+    } catch (error) {
+      console.error("Failed to save language preference:", error);
+      setLanguageError("Failed to save language preference.");
+    }
+  }
   const [databaseStatus, setDatabaseStatus] =
     useState<DatabaseStatus>("connecting");
 
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeItem[]>([]);
   const [aiConnections, setAIConnections] = useState<AIConnection[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [projectObjective, setProjectObjective] = useState("");
+  const [projectBackground, setProjectBackground] = useState("");
+  const [projectInstructions, setProjectInstructions] = useState("");
+  const [projectContextSaving, setProjectContextSaving] = useState(false);
+  const [projectFormOpen, setProjectFormOpen] = useState(false);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [projectName, setProjectName] = useState("");
+  const [projectDescription, setProjectDescription] = useState("");
+  const [projectError, setProjectError] = useState("");
 
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -93,6 +133,18 @@ export default function App() {
   const [connectionHasApiKey, setConnectionHasApiKey] = useState(false);
   const [savingConnection, setSavingConnection] = useState(false);
 
+  const [playgroundConnectionId, setPlaygroundConnectionId] = useState("");
+  const [playgroundSystemPrompt, setPlaygroundSystemPrompt] = useState("");
+  const [playgroundPrompt, setPlaygroundPrompt] = useState("");
+  const [playgroundMessages, setPlaygroundMessages] = useState<
+    { role: "user" | "assistant"; content: string; model?: string }[]
+  >([]);
+  const [playgroundLoading, setPlaygroundLoading] = useState(false);
+  const [playgroundError, setPlaygroundError] = useState("");
+  const [playgroundProjectId, setPlaygroundProjectId] = useState('');
+  const [useSharedMemory, setUseSharedMemory] = useState(false);
+  const [useKnowledgeLibrary, setUseKnowledgeLibrary] = useState(false);
+
   async function loadMemories() {
     setMemories(await getMemories());
   }
@@ -104,6 +156,9 @@ export default function App() {
   async function loadAIConnections() {
     setAIConnections(await getAIConnections());
   }
+  async function loadProjects() {
+    setProjects(await getProjects());
+  }
 
   useEffect(() => {
     let mounted = true;
@@ -111,18 +166,23 @@ export default function App() {
     async function initialize() {
       try {
         await initDatabase();
+        const savedLanguage = await getAppSetting("language");
+        const initialLanguage: Language = savedLanguage === "id" ? "id" : "en";
 
-        const [memoryData, knowledgeData, connectionData] =
+        const [memoryData, knowledgeData, connectionData, projectData] =
           await Promise.all([
             getMemories(),
             getKnowledgeItems(),
             getAIConnections(),
+            getProjects(),
           ]);
 
         if (mounted) {
+          setLanguage(initialLanguage);
           setMemories(memoryData);
           setKnowledgeItems(knowledgeData);
           setAIConnections(connectionData);
+          setProjects(projectData);
           setDatabaseStatus("ready");
         }
       } catch (error) {
@@ -140,6 +200,120 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  function closeProjectForm() {
+    setProjectFormOpen(false);
+    setEditingProjectId(null);
+    setProjectName("");
+    setProjectDescription("");
+    setProjectError("");
+  }
+
+  function openNewProjectForm() {
+    setEditingProjectId(null);
+    setProjectName("");
+    setProjectDescription("");
+    setProjectError("");
+    setProjectFormOpen(true);
+  }
+
+  async function loadProjectContext(projectId: string) {
+    try {
+      const context = await getProjectContext(projectId);
+
+      setProjectObjective(context?.objective ?? "");
+      setProjectBackground(context?.background ?? "");
+      setProjectInstructions(context?.instructions ?? "");
+    } catch (error) {
+      console.error("Failed to load project context:", error);
+      setProjectObjective("");
+      setProjectBackground("");
+      setProjectInstructions("");
+    }
+  }
+  function openProject(project: Project) {
+    setSelectedProject(project);
+    setProjectObjective("");
+    setProjectBackground("");
+    setProjectInstructions("");
+    void loadProjectContext(project.id);
+  }
+
+  async function handleSaveProjectContext() {
+    if (!selectedProject) return;
+
+    setProjectContextSaving(true);
+
+    try {
+      await saveProjectContext(
+        selectedProject.id,
+        projectObjective,
+        projectBackground,
+        projectInstructions
+      );
+    } catch (error) {
+      console.error("Failed to save project context:", error);
+    } finally {
+      setProjectContextSaving(false);
+    }
+  }
+  function closeProjectDetail() {
+    setSelectedProject(null);
+  }
+
+  function openEditProject(project: Project) {
+    setEditingProjectId(project.id);
+    setProjectName(project.name);
+    setProjectDescription(project.description);
+    setProjectError("");
+    setProjectFormOpen(true);
+  }
+
+  async function handleSaveProject() {
+    if (!projectName.trim()) {
+      setProjectError("Nama project wajib diisi.");
+      return;
+    }
+
+    try {
+      if (editingProjectId) {
+        const currentProject = projects.find(
+          (project) => project.id === editingProjectId
+        );
+
+        await updateProject(
+          editingProjectId,
+          projectName,
+          projectDescription,
+          currentProject?.status ?? "active"
+        );
+      } else {
+        await addProject(projectName, projectDescription);
+      }
+
+      await loadProjects();
+      closeProjectForm();
+    } catch (error) {
+      console.error("Failed to save project:", error);
+      setProjectError("Gagal menyimpan project. Silakan coba lagi.");
+    }
+  }
+
+  async function handleDeleteProject(id: string) {
+    const confirmed = window.confirm(
+      "Apakah kamu yakin ingin menghapus project ini?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await deleteProject(id);
+      await loadProjects();
+    } catch (error) {
+      console.error("Failed to delete project:", error);
+      setProjectError("Gagal menghapus project.");
+    }
+  }
 
   function closeForm() {
     setShowForm(false);
@@ -371,6 +545,105 @@ async function handleToggleConnection(connection: AIConnection) {
     }
   }
 
+  async function handlePlaygroundSend() {
+    const prompt = playgroundPrompt.trim();
+
+    if (!prompt || playgroundLoading) return;
+
+    if (!playgroundConnectionId) {
+      setPlaygroundError("Pilih AI connection terlebih dahulu.");
+      return;
+    }
+
+    const selectedConnection = aiConnections.find(
+      (connection) => connection.id === playgroundConnectionId
+    );
+
+    if (!selectedConnection) {
+      setPlaygroundError("AI connection tidak ditemukan.");
+      return;
+    }
+
+    if (selectedConnection.is_active !== 1) {
+      setPlaygroundError("AI connection ini tidak aktif.");
+      return;
+    }
+
+    const userMessage = { role: "user" as const, content: prompt };
+    const conversationHistory = [...playgroundMessages, userMessage];
+
+    setPlaygroundMessages(conversationHistory);
+    setPlaygroundPrompt("");
+    setPlaygroundLoading(true);
+    setPlaygroundError("");
+
+    try {
+      const selectedProject = projects.find(
+        (project) => project.id === playgroundProjectId
+      );
+      const selectedProjectContext = playgroundProjectId
+        ? await getProjectContext(playgroundProjectId)
+        : null;
+      const projectContextPrompt = selectedProject
+        ? [
+            "PROJECT CONTEXT",
+            `Project Name: ${selectedProject.name}`,
+            `Project Description: ${selectedProject.description || "None"}`,
+            `Project Status: ${selectedProject.status || "None"}`,
+            `Objective: ${selectedProjectContext?.objective || "None"}`,
+            `Background: ${selectedProjectContext?.background || "None"}`,
+            `Instructions: ${selectedProjectContext?.instructions || "None"}`,
+          ].join("\n")
+        : "";
+      const sharedMemoryPrompt = useSharedMemory && memories.length > 0
+        ? [
+            "SHARED MEMORY",
+            ...memories.map((memory) => `- ${memory.title}: ${memory.content}`),
+          ].join("\n")
+        : "";
+      const knowledgeLibraryPrompt = useKnowledgeLibrary && knowledgeItems.length > 0
+        ? [
+            "KNOWLEDGE LIBRARY",
+            ...knowledgeItems.map((item) => `- ${item.title}${item.source ? ` (Source: ${item.source})` : ""}: ${item.content}`),
+          ].join("\n")
+        : "";
+      const combinedSystemPrompt = [
+        projectContextPrompt,
+        sharedMemoryPrompt,
+        knowledgeLibraryPrompt,
+        playgroundSystemPrompt.trim(),
+      ].filter(Boolean).join("\n\n");
+      const response = await routeAIRequest(
+        {
+          connectionId: playgroundConnectionId,
+          messages: conversationHistory.map(({ role, content }) => ({
+            role,
+            content,
+          })),
+          systemPrompt: combinedSystemPrompt || undefined,
+        },
+        aiConnections
+      );
+
+      setPlaygroundMessages((previous) => [
+        ...previous,
+        {
+          role: "assistant" as const,
+          content: response.content,
+          model: response.model,
+        },
+      ]);
+    } catch (error) {
+      console.error("AI Playground request failed:", error);
+      setPlaygroundError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengirim pesan ke AI."
+      );
+    } finally {
+      setPlaygroundLoading(false);
+    }
+  }
   const filteredMemories = memories.filter((item) =>
     `${item.title} ${item.content}`
       .toLowerCase()
@@ -389,9 +662,11 @@ async function handleToggleConnection(connection: AIConnection) {
       .includes(search.toLowerCase())
   );
 
+  const isProjects = active === "projects";
   const isMemory = active === "memory";
   const isKnowledge = active === "knowledge";
   const isConnections = active === "connections";
+  const isPlayground = active === "playground";
   const isLibraryModule = isMemory || isKnowledge;
 
   const currentItems = isMemory ? filteredMemories : filteredKnowledge;
@@ -434,7 +709,7 @@ async function handleToggleConnection(connection: AIConnection) {
                 <span className="nav-icon">
                   <Icon size={18} strokeWidth={1.8} />
                 </span>
-                {item.label}
+                {t(item.labelKey)}
               </button>
             );
           })}
@@ -452,7 +727,7 @@ async function handleToggleConnection(connection: AIConnection) {
         <header className="topbar">
           <div className="breadcrumb">
             AI Nexus <span>/</span>{" "}
-            {navItems.find((item) => item.id === active)?.label}
+            {navItems.find((item) => item.id === active)?.labelKey ? t(navItems.find((item) => item.id === active)!.labelKey) : ""}
           </div>
 
           <div className="profile">
@@ -462,17 +737,16 @@ async function handleToggleConnection(connection: AIConnection) {
         </header>
 
         <div className="content">
-          <div className="eyebrow">YOUR KNOWLEDGE, YOUR CONTROL</div>
+          <div className="eyebrow">{t("overview.tagline")}</div>
 
           <h1>
             {active === "overview"
-              ? "Your AI workspace."
-              : navItems.find((item) => item.id === active)?.label}
+              ? t("overview.heading")
+              : navItems.find((item) => item.id === active)?.labelKey ? t(navItems.find((item) => item.id === active)!.labelKey) : ""}
           </h1>
 
           <p className="intro">
-            A private foundation for organizing knowledge and sharing it with
-            AI tools you choose.
+            {t("overview.intro")}
           </p>
           {active === "overview" && (
             <>
@@ -484,27 +758,27 @@ async function handleToggleConnection(connection: AIConnection) {
                 <div className="status-copy">
                   <strong>
                     {databaseStatus === "ready"
-                      ? "Local database is ready"
+                      ? t("overview.database.ready")
                       : databaseStatus === "error"
-                        ? "Database connection failed"
-                        : "Initializing local database"}
+                        ? t("overview.database.error")
+                        : t("overview.database.initializing")}
                   </strong>
                   <span>{statusText[databaseStatus]}</span>
                 </div>
 
                 <span className="status-pill">
                   {databaseStatus === "ready"
-                    ? "CONNECTED"
+                    ? t("overview.database.connected")
                     : databaseStatus === "error"
                       ? "ERROR"
-                      : "CONNECTING"}
+                      : t("overview.database.connecting")}
                 </span>
               </div>
 
               <div className="section-heading">
                 <div>
-                  <h2>Core modules</h2>
-                  <p>The building blocks of your personal AI context.</p>
+                  <h2>{t("overview.modules.title")}</h2>
+                  <p>{t("overview.modules.description")}</p>
                 </div>
               </div>
 
@@ -518,12 +792,11 @@ async function handleToggleConnection(connection: AIConnection) {
                   <span className="module-icon">
                     <Brain size={23} />
                   </span>
-                  <h3>Shared Memory</h3>
+                  <h3>{t("overview.memory.title")}</h3>
                   <p>
-                    Keep useful facts and context in one place, ready for
-                    approved AI connections.
+                    {t('overview.memory.description')}
                   </p>
-                  <strong>{memories.length} saved memories</strong>
+                  <strong>{memories.length} {t('overview.memory.saved')}</strong>
                   <span className="module-state">OPEN MODULE →</span>
                 </button>
 
@@ -536,12 +809,11 @@ async function handleToggleConnection(connection: AIConnection) {
                   <span className="module-icon">
                     <Library size={23} />
                   </span>
-                  <h3>Knowledge Library</h3>
+                  <h3>{t("overview.knowledge.title")}</h3>
                   <p>
-                    Organize documents and reference material under your
-                    control.
+                    {t('overview.knowledge.description')}
                   </p>
-                  <strong>{knowledgeItems.length} saved documents</strong>
+                  <strong>{knowledgeItems.length} {t('overview.knowledge.saved')}</strong>
                   <span className="module-state">OPEN MODULE →</span>
                 </button>
 
@@ -554,32 +826,254 @@ async function handleToggleConnection(connection: AIConnection) {
                   <span className="module-icon">
                     <PlugZap size={23} />
                   </span>
-                  <h3>AI Connections</h3>
+                  <h3>{t("overview.connections.title")}</h3>
                   <p>
-                    Manage compatible AI provider configurations from one
-                    local workspace.
+                    {t('overview.connections.description')}
                   </p>
                   <strong>
-                    {aiConnections.length} connections · {aiConnections.filter((item) => item.is_active === 1).length} active
+                    {aiConnections.length} {t('overview.connections.count')} · {aiConnections.filter((item) => item.is_active === 1).length} {t('overview.connections.active')}
                   </strong>
                   <span className="module-state">OPEN MODULE →</span>
                 </button>
               </div>
 
               <div className="note">
-                <strong>Built in the open</strong>
-                <span>Open-source project, built for everyone.</span>
+                <strong>{t("overview.openSource.title")}</strong>
+                <span>{t("overview.openSource.description")}</span>
               </div>
             </>
           )}
 
+          {isProjects && !selectedProject && (
+            <>
+              <div className="memory-toolbar">
+                <div className="memory-count">
+                  <strong>{projects.length} {t('projects.count')}</strong>
+                  <span>{t('projects.description')}</span>
+                </div>
+                <button
+                  className="memory-add-button"
+                  onClick={openNewProjectForm}
+                >
+                  <Plus size={15} />
+                  {t('projects.new')}
+                </button>
+              </div>
+
+              {projectFormOpen && (
+                <div className="memory-form">
+                  <div className="memory-form-heading">
+                    <h2>{editingProjectId ? "{t('projects.edit')}" : "Create {t('projects.new')}"}</h2>
+                    <button
+                      className="icon-button"
+                      onClick={closeProjectForm}
+                      title={t("projects.closeForm")}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  <label htmlFor="project-name">{t('projects.name')}</label>
+                  <input
+                    id="project-name"
+                    type="text"
+                    placeholder={t("projects.name.placeholder")}
+                    value={projectName}
+                    onChange={(event) => setProjectName(event.target.value)}
+                  />
+
+                  <label htmlFor="project-description">{t('projects.description.label')}</label>
+                  <textarea
+                    id="project-description"
+                    rows={4}
+                    placeholder={t("projects.description.placeholder")}
+                    value={projectDescription}
+                    onChange={(event) => setProjectDescription(event.target.value)}
+                  />
+
+                  {projectError && (
+                    <div className="memory-error">{projectError}</div>
+                  )}
+
+                  <div className="memory-form-actions">
+                    <button
+                      className="memory-cancel-button"
+                      onClick={closeProjectForm}
+                    >
+                      {t("common.cancel")}
+                    </button>
+                    <button
+                      className="memory-save-button"
+                      onClick={handleSaveProject}
+                    >
+                      <Save size={15} />
+                      {editingProjectId ? "{t('projects.saveChanges')}" : "{t('projects.createAction')}"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {projects.length === 0 && !projectFormOpen && (
+                <div className="empty-state">
+                  <div className="empty-icon">
+                    <FolderKanban size={28} />
+                  </div>
+                  <h2>{t('projects.empty.title')}</h2>
+                  <p>
+                    {t('projects.empty.createFirst')} to organize context, knowledge,
+                    and AI collaboration in one place.
+                  </p>
+                  <button
+                    className="memory-add-button"
+                    onClick={openNewProjectForm}
+                  >
+                    <Plus size={15} />
+                    {t('projects.empty.createFirst')}
+                  </button>
+                </div>
+              )}
+
+            </>
+          )}
+
+              {isProjects && !selectedProject && projects.length > 0 && (
+                <div className="project-grid">
+                  {projects.map((project) => (
+                    <div className="project-card" key={project.id} onClick={() => openProject(project)}>
+                      <div className="project-card-top">
+                        <span className="module-icon">
+                          <FolderKanban size={21} />
+                        </span>
+                        <div className="project-actions">
+                          <button
+                            className="icon-button"
+                            title={t("projects.editTitle")}
+                            onClick={(event) => { event.stopPropagation(); openEditProject(project); }}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            className="icon-button delete-button"
+                            title={t("projects.deleteTitle")}
+                            onClick={(event) => { event.stopPropagation(); handleDeleteProject(project.id); }}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <h3>{project.name}</h3>
+                      <p className="project-description">
+                        {project.description || "{t('projects.noDescription')}"}
+                      </p>
+
+                      <div className="project-card-footer">
+                        <span className="project-status">
+                          <span className="project-status-dot" />
+                          {project.status}
+                        </span>
+                        <span className="project-date">
+                          {new Date(project.created_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+          {isProjects && selectedProject && (
+            <div className="project-detail">
+              <button className="project-detail-back" onClick={closeProjectDetail}>
+                ← {t('projects.back')}
+              </button>
+
+              <div className="project-detail-header">
+                <div className="project-detail-identity">
+                  <div className="project-detail-icon">
+                    <FolderKanban size={26} />
+                  </div>
+                  <div>
+                    <h1>{selectedProject.name}</h1>
+                    <p>{selectedProject.description || "{t('projects.noDescription')}"}</p>
+                  </div>
+                </div>
+
+                <span className="project-status">
+                  <span className="project-status-dot" />
+                  {selectedProject.status}
+                </span>
+              </div>
+
+              <div className="project-detail-content">
+                <div className="project-detail-section project-context-section">
+                  <div className="project-context-heading">
+                    <div>
+                      <h2>{t("projects.context.title")}</h2>
+                      <p>{t("projects.context.description")}</p>
+                    </div>
+                  </div>
+
+                  <div className="project-context-form">
+                    <div className="project-context-field">
+                      <label htmlFor="project-objective">{t("projects.objective")}</label>
+                      <textarea
+                        id="project-objective"
+                        value={projectObjective}
+                        onChange={(event) => setProjectObjective(event.target.value)}
+                        placeholder={t("projects.objective.placeholder")}
+                        rows={3}
+                      />
+                    </div>
+
+                    <div className="project-context-field">
+                      <label htmlFor="project-background">{t("projects.background")}</label>
+                      <textarea
+                        id="project-background"
+                        value={projectBackground}
+                        onChange={(event) => setProjectBackground(event.target.value)}
+                        placeholder={t("projects.background.placeholder")}
+                        rows={5}
+                      />
+                    </div>
+
+                    <div className="project-context-field">
+                      <label htmlFor="project-instructions">{t("projects.instructions")}</label>
+                      <textarea
+                        id="project-instructions"
+                        value={projectInstructions}
+                        onChange={(event) => setProjectInstructions(event.target.value)}
+                        placeholder={t("projects.instructions.placeholder")}
+                        rows={5}
+                      />
+                    </div>
+
+                    <div className="project-context-actions">
+                      <button
+                        className="project-context-save"
+                        onClick={handleSaveProjectContext}
+                        disabled={projectContextSaving}
+                      >
+                        <Save size={16} />
+                        {projectContextSaving ? t("projects.saving") : t("projects.saveContext")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="project-detail-section">
+                  <h2>{t("projects.workspace.title")}</h2>
+                  <p>{t("projects.workspace.description")}</p>
+                </div>
+              </div>
+            </div>
+          )}
           {isLibraryModule && (
             <>
               <div className="memory-toolbar">
                 <div className="memory-count">
                   <strong>{totalItems}</strong>
                   <span>
-                    {isMemory ? "saved memories" : "saved documents"}
+                    {isMemory ? t("overview.memory.saved") : t("overview.knowledge.saved")}
                   </span>
                 </div>
 
@@ -588,7 +1082,7 @@ async function handleToggleConnection(connection: AIConnection) {
                   onClick={openNewForm}
                 >
                   <Plus size={16} />
-                  {isMemory ? "Add memory" : "Add document"}
+                  {isMemory ? t("library.memory.add") : t("library.knowledge.add")}
                 </button>
               </div>
 
@@ -599,8 +1093,8 @@ async function handleToggleConnection(connection: AIConnection) {
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder={
                     isMemory
-                      ? "Search your memories..."
-                      : "Search your documents..."
+                      ? t("library.memory.search")
+                      : t("library.knowledge.search")
                   }
                 />
               </div>
@@ -611,48 +1105,48 @@ async function handleToggleConnection(connection: AIConnection) {
                     <h2>
                       {editingId
                         ? isMemory
-                          ? "Edit memory"
-                          : "Edit document"
+                          ? t("library.memory.edit")
+                          : t("library.knowledge.edit")
                         : isMemory
-                          ? "Create new memory"
-                          : "Add new document"}
+                          ? t("library.memory.create")
+                          : t("library.knowledge.create")}
                     </h2>
 
                     <button
                       className="memory-icon-button"
                       onClick={closeForm}
-                      aria-label="Close form"
+                      aria-label={t("library.closeForm")}
                     >
                       <X size={18} />
                     </button>
                   </div>
 
-                  <label htmlFor="item-title">Title</label>
+                  <label htmlFor="item-title">{t("library.title")}</label>
                   <input
                     id="item-title"
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
-                    placeholder="Enter title"
+                    placeholder={t("library.title.placeholder")}
                     maxLength={150}
                   />
 
                   {!isMemory && (
                     <>
                       <label htmlFor="item-source">
-                        Source (optional)
+                        {t("library.source")}
                       </label>
                       <input
                         id="item-source"
                         value={source}
                         onChange={(event) => setSource(event.target.value)}
-                        placeholder="e.g. Website, book, personal notes"
+                        placeholder={t("library.source.placeholder")}
                         maxLength={300}
                       />
                     </>
                   )}
 
                   <label htmlFor="item-content">
-                    {isMemory ? "Content" : "Document content"}
+                    {isMemory ? t("library.memory.content") : t("library.knowledge.content")}
                   </label>
                   <textarea
                     id="item-content"
@@ -660,8 +1154,8 @@ async function handleToggleConnection(connection: AIConnection) {
                     onChange={(event) => setContent(event.target.value)}
                     placeholder={
                       isMemory
-                        ? "Write something worth remembering..."
-                        : "Write or paste your knowledge here..."
+                        ? t("library.memory.content.placeholder")
+                        : t("library.knowledge.content.placeholder")
                     }
                     rows={6}
                   />
@@ -675,7 +1169,7 @@ async function handleToggleConnection(connection: AIConnection) {
                       className="memory-cancel-button"
                       onClick={closeForm}
                     >
-                      Cancel
+                      {t("common.cancel")}
                     </button>
 
                     <button
@@ -688,10 +1182,10 @@ async function handleToggleConnection(connection: AIConnection) {
                     >
                       <Save size={15} />
                       {editingId
-                        ? "Save changes"
+                        ? t("library.saveChanges")
                         : isMemory
-                          ? "Save memory"
-                          : "Save document"}
+                          ? t("library.saveMemory")
+                          : t("library.saveDocument")}
                     </button>
                   </div>
                 </div>
@@ -708,18 +1202,18 @@ async function handleToggleConnection(connection: AIConnection) {
 
                     <h2>
                       {search
-                        ? "No results found"
+                        ? t("library.empty.search")
                         : isMemory
-                          ? "No memories yet"
-                          : "Your library is empty"}
+                          ? t("library.empty.memory")
+                          : t("library.empty.knowledge")}
                     </h2>
 
                     <p>
                       {search
-                        ? "Try another search term."
+                        ? t("library.empty.search.description")
                         : isMemory
-                          ? "Save useful information here. Your memories stay in your local database."
-                          : "Add documents, notes, and reference material to build your knowledge library."}
+                          ? t("library.empty.memory.description")
+                          : t("library.empty.knowledge.description")}
                     </p>
 
                     {!search && (
@@ -729,8 +1223,8 @@ async function handleToggleConnection(connection: AIConnection) {
                       >
                         <Plus size={16} />
                         {isMemory
-                          ? "Create your first memory"
-                          : "Add your first document"}
+                          ? t("library.createFirstMemory")
+                          : t("library.addFirstDocument")}
                       </button>
                     )}
                   </div>
@@ -761,7 +1255,7 @@ async function handleToggleConnection(connection: AIConnection) {
                             </span>
                           )}
 
-                        <span>Created: {item.created_at}</span>
+                        <span>{t("library.item.created")} {item.created_at}</span>
                       </div>
 
                       <div className="memory-item-actions">
@@ -772,8 +1266,8 @@ async function handleToggleConnection(connection: AIConnection) {
                               ? openEditMemory(item as MemoryItem)
                               : openEditKnowledge(item as KnowledgeItem)
                           }
-                          aria-label="Edit"
-                          title="Edit"
+                          aria-label={t("library.item.edit")}
+                          title={t("library.item.edit")}
                         >
                           <Pencil size={16} />
                         </button>
@@ -785,8 +1279,8 @@ async function handleToggleConnection(connection: AIConnection) {
                               ? handleDeleteMemory(item.id)
                               : handleDeleteKnowledge(item.id)
                           }
-                          aria-label="Delete"
-                          title="Delete"
+                          aria-label={t("library.item.delete")}
+                          title={t("library.item.delete")}
                         >
                           <Trash2 size={16} />
                         </button>
@@ -803,7 +1297,7 @@ async function handleToggleConnection(connection: AIConnection) {
               <div className="memory-toolbar">
                 <div className="memory-count">
                   <strong>{aiConnections.length}</strong>
-                  <span>saved AI connections</span>
+                  <span>{t("connections.saved")}</span>
                 </div>
 
                 <button
@@ -811,7 +1305,7 @@ async function handleToggleConnection(connection: AIConnection) {
                   onClick={openNewConnectionForm}
                 >
                   <Plus size={16} />
-                  Add connection
+                  {t("connections.add")}
                 </button>
               </div>
 
@@ -820,7 +1314,7 @@ async function handleToggleConnection(connection: AIConnection) {
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search AI connections..."
+                  placeholder={t("connections.search")}
                 />
               </div>
 
@@ -829,21 +1323,21 @@ async function handleToggleConnection(connection: AIConnection) {
                   <div className="memory-form-heading">
                     <h2>
                       {editingConnectionId
-                        ? "Edit AI connection"
-                        : "Add AI connection"}
+                        ? t("connections.edit")
+                        : t("connections.create")}
                     </h2>
 
                     <button
                       className="memory-icon-button"
                       onClick={closeConnectionForm}
-                      aria-label="Close form"
+                      aria-label={t("library.closeForm")}
                     >
                       <X size={18} />
                     </button>
                   </div>
 
                   <label htmlFor="connection-provider">
-                    Provider type
+                    {t("connections.provider")}
                   </label>
                   <select
                     id="connection-provider"
@@ -863,7 +1357,7 @@ async function handleToggleConnection(connection: AIConnection) {
                   </select>
 
                   <label htmlFor="connection-name">
-                    Connection name
+                    {t("connections.name")}
                   </label>
                   <input
                     id="connection-name"
@@ -871,12 +1365,12 @@ async function handleToggleConnection(connection: AIConnection) {
                     onChange={(event) =>
                       setConnectionName(event.target.value)
                     }
-                    placeholder="e.g. My OpenAI Account"
+                    placeholder={t("connections.name.placeholder")}
                     maxLength={150}
                   />
 
                   <label htmlFor="connection-url">
-                    Base URL (optional)
+                    {t("connections.url")}
                   </label>
                   <input
                     id="connection-url"
@@ -884,11 +1378,11 @@ async function handleToggleConnection(connection: AIConnection) {
                     onChange={(event) =>
                       setConnectionBaseUrl(event.target.value)
                     }
-                    placeholder="https://api.example.com/v1"
+                    placeholder={t("connections.url.placeholder")}
                   />
 
                   <label htmlFor="connection-model">
-                    Model name (optional)
+                    {t("connections.model")}
                   </label>
                   <input
                     id="connection-model"
@@ -896,7 +1390,7 @@ async function handleToggleConnection(connection: AIConnection) {
                     onChange={(event) =>
                       setConnectionModel(event.target.value)
                     }
-                    placeholder="e.g. gpt-4o-mini"
+                    placeholder={t("connections.model.placeholder")}
                   />
 
                   <label htmlFor="connection-api-key">
@@ -911,15 +1405,15 @@ async function handleToggleConnection(connection: AIConnection) {
                     }
                     placeholder={
                       editingConnectionId && connectionHasApiKey
-                        ? "API Key tersimpan � isi untuk mengganti"
-                        : "Masukkan API Key"
+                        ? t("connections.apiKey.replace")
+                        : t("connections.apiKey.enter")
                     }
                     autoComplete="new-password"
                   />
 
                   {editingConnectionId && connectionHasApiKey && (
                     <p className="memory-success">
-                      API Key sudah tersimpan dengan aman.
+                      {t("connections.apiKey.saved")}
                     </p>
                   )}
 
@@ -932,7 +1426,7 @@ async function handleToggleConnection(connection: AIConnection) {
                       className="memory-cancel-button"
                       onClick={closeConnectionForm}
                     >
-                      Cancel
+                      {t("common.cancel")}
                     </button>
 
                     <button
@@ -941,8 +1435,8 @@ async function handleToggleConnection(connection: AIConnection) {
                     >
                       <Save size={15} />
                       {editingConnectionId
-                        ? "Save changes"
-                        : "Save connection"}
+                        ? t("library.saveChanges")
+                        : t("connections.save")}
                     </button>
                   </div>
                 </div>
@@ -958,13 +1452,13 @@ async function handleToggleConnection(connection: AIConnection) {
                     <PlugZap size={28} />
                     <h2>
                       {search
-                        ? "No connections found"
-                        : "No AI connections yet"}
+                        ? t("connections.empty.search")
+                        : t("connections.empty.title")}
                     </h2>
                     <p>
                       {search
-                        ? "Try another search term."
-                        : "Add an AI provider configuration to manage it from your local workspace."}
+                        ? t("library.empty.search.description")
+                        : t("connections.empty.description")}
                     </p>
 
                     {!search && (
@@ -973,7 +1467,7 @@ async function handleToggleConnection(connection: AIConnection) {
                         onClick={openNewConnectionForm}
                       >
                         <Plus size={16} />
-                        Add your first connection
+                        {t("connections.empty.addFirst")}
                       </button>
                     )}
                   </div>
@@ -983,13 +1477,13 @@ async function handleToggleConnection(connection: AIConnection) {
                       <div className="memory-item-content">
                         <h3>{connection.display_name}</h3>
                         <p>
-                          Provider: {connection.provider}
+                          {t("connections.provider.label")} {connection.provider}
                         </p>
                         {connection.model && (
-                          <span>Model: {connection.model}</span>
+                          <span>{t("connections.model.label")} {connection.model}</span>
                         )}
                         {connection.base_url && (
-                          <span>Base URL: {connection.base_url}</span>
+                          <span>{t("connections.url.label")} {connection.base_url}</span>
                         )}
                         <span
                           style={{
@@ -1017,7 +1511,7 @@ async function handleToggleConnection(connection: AIConnection) {
                               background: connection.is_active === 1 ? "#4ade80" : "#a1a1aa",
                             }}
                           />
-                          {connection.is_active === 1 ? "ACTIVE" : "INACTIVE"}
+                          {connection.is_active === 1 ? t("connections.active") : t("connections.inactive")}
                         </span>
                       </div>
 
@@ -1025,8 +1519,8 @@ async function handleToggleConnection(connection: AIConnection) {
                         <button
                           type="button"
                           onClick={() => handleToggleConnection(connection)}
-                          aria-label={connection.is_active === 1 ? "Disable connection" : "Enable connection"}
-                          title={connection.is_active === 1 ? "Disable connection" : "Enable connection"}
+                          aria-label={connection.is_active === 1 ? t("connections.disable.label") : t("connections.enable.labelActive")}
+                          title={connection.is_active === 1 ? t("connections.disable.label") : t("connections.enable.labelActive")}
                           style={{
                             display: "inline-flex",
                             alignItems: "center",
@@ -1043,7 +1537,7 @@ async function handleToggleConnection(connection: AIConnection) {
                           }}
                         >
                           <Power size={15} />
-                          {connection.is_active === 1 ? "Disable" : "Enable"}
+                          {connection.is_active === 1 ? t("connections.disable") : t("connections.enable")}
                         </button>
 
                         <button
@@ -1051,8 +1545,8 @@ async function handleToggleConnection(connection: AIConnection) {
                           onClick={() =>
                             openEditConnection(connection)
                           }
-                          aria-label="Edit connection"
-                          title="Edit"
+                          aria-label={t("connections.edit.label")}
+                          title={t("library.item.edit")}
                         >
                           <Pencil size={16} />
                         </button>
@@ -1062,8 +1556,8 @@ async function handleToggleConnection(connection: AIConnection) {
                           onClick={() =>
                             handleDeleteConnection(connection.id)
                           }
-                          aria-label="Delete connection"
-                          title="Delete"
+                          aria-label={t("connections.delete.label")}
+                          title={t("library.item.delete")}
                         >
                           <Trash2 size={16} />
                         </button>
@@ -1075,23 +1569,78 @@ async function handleToggleConnection(connection: AIConnection) {
             </>
           )}
 
+          {isPlayground && (
+            <section className="playground-panel">
+              <header className="playground-header">
+                <div><h2>{t("playground.title")}</h2><p>{t("playground.description")}</p></div>
+                <button type="button" className="playground-clear-button" disabled={!playgroundMessages.length || playgroundLoading} onClick={() => { setPlaygroundMessages([]); setPlaygroundError(""); }}>{t("playground.clear")}</button>
+              </header>
+              <div className="playground-controls">
+                <label htmlFor="playground-connection">{t("playground.connection")}</label>
+                <select id="playground-connection" value={playgroundConnectionId} onChange={(event) => { setPlaygroundConnectionId(event.target.value); setPlaygroundError(""); }}>
+                  <option value="">{t("playground.connection.select")}</option>
+                  {aiConnections.filter((connection) => connection.is_active === 1).map((connection) => <option key={connection.id} value={connection.id}>{connection.display_name} · {connection.model || connection.provider}</option>)}
+                </select>
+                <div className="playground-project-selector">
+                  <label htmlFor="playground-project">{t("playground.project")}</label>
+                  <select id="playground-project" value={playgroundProjectId} onChange={(event) => setPlaygroundProjectId(event.target.value)}>
+                    <option value="">{t("playground.project.none")}</option>
+                    {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>) }
+                  </select>
+                </div>
+                <div className="playground-context-toggles">
+                  <label>
+                    <input type="checkbox" checked={useSharedMemory} onChange={(event) => setUseSharedMemory(event.target.checked)} />
+                    {t("playground.memory")}
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={useKnowledgeLibrary} onChange={(event) => setUseKnowledgeLibrary(event.target.checked)} />
+                    {t("playground.knowledge")}
+                  </label>
+                </div>
+                <details className="playground-system-prompt"><summary>{t("playground.systemPrompt")}</summary><textarea rows={3} value={playgroundSystemPrompt} onChange={(event) => setPlaygroundSystemPrompt(event.target.value)} placeholder={t("playground.systemPrompt.placeholder")} /></details>
+              </div>
+              <div className="playground-chat">
+                {!playgroundMessages.length && !playgroundLoading ? <div className="playground-empty"><Sparkles size={26}/><h3>{t("playground.empty.title")}</h3><p>{t("playground.empty.description")}</p></div> : <div className="playground-message-list">
+                  {playgroundMessages.map((message, index) => <article key={`${message.role}-${index}`} className={`playground-message ${message.role}`}><div className="playground-message-label">{message.role === "user" ? t("playground.you") : t("playground.ai")}{message.model && message.role === "assistant" && <span>{message.model}</span>}</div><div className="playground-message-content">{message.content}</div></article>)}
+                  {playgroundLoading && <div className="playground-thinking"><span className="playground-thinking-dot"/>{t("playground.thinking")}</div>}
+                </div>}
+              </div>
+              {playgroundError && <div className="playground-error" role="alert">{playgroundError}</div>}
+              <form className="playground-composer" onSubmit={(event) => { event.preventDefault(); void handlePlaygroundSend(); }}>
+                <textarea rows={3} value={playgroundPrompt} disabled={playgroundLoading} onChange={(event) => setPlaygroundPrompt(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void handlePlaygroundSend(); } }} placeholder={t("playground.message.placeholder")}/>
+                <button className="playground-send-button" type="submit" disabled={playgroundLoading || !playgroundPrompt.trim()}>{playgroundLoading ? t("playground.sending") : t("playground.send")}</button>
+              </form>
+            </section>
+          )}
+
+
           {active === "settings" && (
-            <div className="empty-state">
-              <span className="empty-icon">
-                <Settings2 size={26} />
-              </span>
-              <h2>Settings is being prepared</h2>
-              <p>
-                Application preferences and configuration options will be
-                developed in a later stage.
-              </p>
-              <button
-                className="back-button"
-                onClick={() => setActive("overview")}
-              >
-                Back to overview
-              </button>
-            </div>
+            <section className="settings-panel">
+              <div className="settings-section">
+                <h2>{t("settings.title")}</h2>
+                <p>{t("settings.description")}</p>
+
+                <div className="settings-field">
+                  <label htmlFor="app-language">{t("settings.language")}</label>
+                  <p>{t("settings.language.description")}</p>
+                  <select
+                    id="app-language"
+                    value={language}
+                    onChange={(event) => void changeLanguage(event.target.value as Language)}
+                  >
+                    <option value="en">{t("settings.language.english")}</option>
+                    <option value="id">{t("settings.language.indonesian")}</option>
+                  </select>
+                </div>
+
+                {languageError && (
+                  <div className="playground-error" role="alert">
+                    {languageError}
+                  </div>
+                )}
+              </div>
+            </section>
           )}
         </div>
 
@@ -1103,6 +1652,8 @@ async function handleToggleConnection(connection: AIConnection) {
     </main>
   );
 }
+
+
 
 
 

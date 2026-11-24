@@ -1,9 +1,10 @@
-﻿import type { AIConnection } from "./database";
+import type { AIConnection } from "./database";
 import { getApiKey, hasApiKey } from "./secureStorage";
-import { sendAIRequest, type AIResponse } from "./ai";
+import { sendAIRequest, type AIResponse, type AIMessage } from "./ai";
 
 export interface AIRouterRequest {
-  prompt: string;
+  prompt?: string;
+  messages?: AIMessage[];
   systemPrompt?: string;
   connectionId?: string;
 }
@@ -61,6 +62,7 @@ export async function routeAIRequest(
     apiKey,
     model: connection.model,
     prompt: request.prompt,
+    messages: request.messages,
     systemPrompt: request.systemPrompt,
   });
 }
