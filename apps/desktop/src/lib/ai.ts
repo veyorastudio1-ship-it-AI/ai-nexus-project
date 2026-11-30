@@ -22,7 +22,19 @@ export interface AIResponse {
 export async function sendAIRequest(
   request: AIRequest
 ): Promise<AIResponse> {
-  const baseUrl = request.baseUrl.replace(/\/+$/, "");
+  let parsedUrl: URL;
+
+try {
+  parsedUrl = new URL(request.baseUrl.trim());
+} catch {
+  throw new Error("AI provider URL is invalid.");
+}
+
+if (!["https:", "http:"].includes(parsedUrl.protocol)) {
+  throw new Error("AI provider URL must use HTTP or HTTPS.");
+}
+
+const baseUrl = parsedUrl.toString().replace(/\/+$/, "");
 
   const conversationMessages: AIMessage[] = request.messages
     ? [...request.messages]

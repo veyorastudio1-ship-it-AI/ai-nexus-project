@@ -1,9 +1,29 @@
-# Authors
+\# Authors
 
-## Founder & Original Creator
 
-**D. Khairul Amar** — conceived and initiated the AI Nexus project.
 
-## Contributors
+\## Founder \& Original Creator
 
-Contributors will be listed here as they make accepted contributions. Project attribution does not imply that the founder authored every later contribution.
+
+
+\*\*D. Khairul Amar\*\*
+
+
+
+AI Nexus was conceived, initiated, and originally developed by D. Khairul Amar.
+
+
+
+\## Contributors
+
+
+
+Contributors are credited for their respective accepted contributions.
+
+
+
+Project origin attribution does not imply that the original creator authored every subsequent modification, contribution, or derivative work.
+
+
+
+AI Nexus recognizes and respects the contributions of the open-source community.

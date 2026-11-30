@@ -1,12 +1,18 @@
 {
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Default capability for AI Nexus main window.",
-  "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "sql:default",
-    "sql:allow-execute",
-    "sql:allow-select"
-  ]
+    "$schema":  "../gen/schemas/desktop-schema.json",
+    "identifier":  "default",
+    "description":  "Default capability for AI Nexus main window.",
+    "windows":  [
+                    "main"
+                ],
+    "permissions":  [
+                        "core:default",
+                        "sql:default",
+                        "sql:allow-execute",
+                        "sql:allow-select",
+                        "opener:default",
+                        "dialog:allow-open",
+                        "fs:allow-read-text-file",
+                        "fs:allow-stat"
+                    ]
 }

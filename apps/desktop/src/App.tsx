@@ -6,6 +6,7 @@ import {
   Library,
   FolderKanban,
   PlugZap,
+  ArrowLeftRight,
   Settings2,
   Sparkles,
   Clock3,
@@ -51,6 +52,8 @@ import {
 } from "./lib/database";
 
 import { routeAIRequest } from "./lib/aiRouter";
+import AITransferWorkspace from "./components/AITransferWorkspace";
+import ProjectImportPanel from "./components/ProjectImportPanel";
 import { translate, type Language, type TranslationKey } from "./i18n";
 
 import {
@@ -64,6 +67,7 @@ type NavItem =
   | "memory"
   | "knowledge"
   | "connections"
+  | "transfers"
   | "settings";
 
 type DatabaseStatus = "connecting" | "ready" | "error";
@@ -75,6 +79,7 @@ const navItems = [
   { id: "memory", labelKey: "nav.memory", icon: Brain },
   { id: "knowledge", labelKey: "nav.knowledge", icon: Library },
   { id: "connections", labelKey: "nav.connections", icon: PlugZap },
+  { id: "transfers", labelKey: "nav.transfers", icon: ArrowLeftRight },
   { id: "settings", labelKey: "nav.settings", icon: Settings2 },
 ] as const;
 
@@ -82,6 +87,30 @@ export default function App() {
   const [active, setActive] = useState<NavItem>("overview");
   const [language, setLanguage] = useState<Language>("en");
   const [languageError, setLanguageError] = useState("");
+  const [maxImportFileSize, setMaxImportFileSize] = useState("50");
+  const [settingsError, setSettingsError] = useState("");
+  const [settingsSuccess, setSettingsSuccess] = useState("");
+
+  async function changeMaxImportFileSize(value: string) {
+    setMaxImportFileSize(value);
+    setSettingsError("");
+    setSettingsSuccess("");
+
+    const parsedValue = Number(value);
+
+    if (!Number.isInteger(parsedValue) || parsedValue < 1 || parsedValue > 1024) {
+      setSettingsError("Maximum file size must be between 1 and 1024 MB.");
+      return;
+    }
+
+    try {
+      await setAppSetting("max_import_file_size_mb", String(parsedValue));
+      setSettingsSuccess("Maximum file size saved successfully.");
+    } catch (error) {
+      console.error("Failed to save maximum file size:", error);
+      setSettingsError("Failed to save maximum file size.");
+    }
+  }
   const t = (key: TranslationKey) => translate(language, key);
   async function changeLanguage(next: Language) {
     setLanguage(next);
@@ -105,6 +134,7 @@ export default function App() {
   const [projectBackground, setProjectBackground] = useState("");
   const [projectInstructions, setProjectInstructions] = useState("");
   const [projectContextSaving, setProjectContextSaving] = useState(false);
+  const [importPanelOpen, setImportPanelOpen] = useState(false);
   const [projectFormOpen, setProjectFormOpen] = useState(false);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState("");
@@ -167,6 +197,14 @@ export default function App() {
       try {
         await initDatabase();
         const savedLanguage = await getAppSetting("language");
+        const savedMaxFileSize = await getAppSetting("max_import_file_size_mb");
+        const parsedMaxFileSize = Number(savedMaxFileSize);
+        const initialMaxFileSize =
+          Number.isInteger(parsedMaxFileSize) &&
+          parsedMaxFileSize >= 1 &&
+          parsedMaxFileSize <= 1024
+            ? String(parsedMaxFileSize)
+            : "50";
         const initialLanguage: Language = savedLanguage === "id" ? "id" : "en";
 
         const [memoryData, knowledgeData, connectionData, projectData] =
@@ -179,6 +217,7 @@ export default function App() {
 
         if (mounted) {
           setLanguage(initialLanguage);
+          setMaxImportFileSize(initialMaxFileSize);
           setMemories(memoryData);
           setKnowledgeItems(knowledgeData);
           setAIConnections(connectionData);
@@ -737,6 +776,8 @@ async function handleToggleConnection(connection: AIConnection) {
         </header>
 
         <div className="content">
+          {active !== "transfers" && (
+            <>
           <div className="eyebrow">{t("overview.tagline")}</div>
 
           <h1>
@@ -748,6 +789,8 @@ async function handleToggleConnection(connection: AIConnection) {
           <p className="intro">
             {t("overview.intro")}
           </p>
+            </>
+          )}
           {active === "overview" && (
             <>
               <div className="status-card">
@@ -835,6 +878,21 @@ async function handleToggleConnection(connection: AIConnection) {
                   </strong>
                   <span className="module-state">OPEN MODULE →</span>
                 </button>
+                <button
+                  type="button"
+                  className="module-card"
+                  onClick={() => setActive("transfers")}
+                  style={{ textAlign: "left", color: "inherit", cursor: "pointer", font: "inherit", border: 0, width: "100%" }}
+                >
+                  <span className="module-icon">
+                    <ArrowLeftRight size={23} />
+                  </span>
+                  <h3>{t("overview.transfers.title")}</h3>
+                  <p>
+                    {t("overview.transfers.description")}
+                  </p>
+                  <span className="module-state">OPEN MODULE →</span>
+                </button>
               </div>
 
               <div className="note">
@@ -863,7 +921,7 @@ async function handleToggleConnection(connection: AIConnection) {
               {projectFormOpen && (
                 <div className="memory-form">
                   <div className="memory-form-heading">
-                    <h2>{editingProjectId ? "{t('projects.edit')}" : "Create {t('projects.new')}"}</h2>
+                    <h2>{editingProjectId ? t("projects.edit") : t("projects.create")}</h2>
                     <button
                       className="icon-button"
                       onClick={closeProjectForm}
@@ -907,7 +965,7 @@ async function handleToggleConnection(connection: AIConnection) {
                       onClick={handleSaveProject}
                     >
                       <Save size={15} />
-                      {editingProjectId ? "{t('projects.saveChanges')}" : "{t('projects.createAction')}"}
+                      {editingProjectId ? t("projects.saveChanges") : t("projects.createAction")}
                     </button>
                   </div>
                 </div>
@@ -984,7 +1042,7 @@ async function handleToggleConnection(connection: AIConnection) {
           {isProjects && selectedProject && (
             <div className="project-detail">
               <button className="project-detail-back" onClick={closeProjectDetail}>
-                ← {t('projects.back')}
+                {t('projects.back')}
               </button>
 
               <div className="project-detail-header">
@@ -1011,6 +1069,13 @@ async function handleToggleConnection(connection: AIConnection) {
                       <h2>{t("projects.context.title")}</h2>
                       <p>{t("projects.context.description")}</p>
                     </div>
+                    <button
+                      type="button"
+                      className="project-import-toggle-button"
+                      onClick={() => setImportPanelOpen(true)}
+                    >
+                      Import Context
+                    </button>
                   </div>
 
                   <div className="project-context-form">
@@ -1053,12 +1118,35 @@ async function handleToggleConnection(connection: AIConnection) {
                         onClick={handleSaveProjectContext}
                         disabled={projectContextSaving}
                       >
+
                         <Save size={16} />
                         {projectContextSaving ? t("projects.saving") : t("projects.saveContext")}
                       </button>
                     </div>
                   </div>
                 </div>
+
+                {importPanelOpen && selectedProject && (
+                  <ProjectImportPanel
+                    onClose={() => setImportPanelOpen(false)}
+                    existingContext={{
+                      objective: projectObjective,
+                      background: projectBackground,
+                      instructions: projectInstructions,
+                    }}
+                    onApplyContext={async (draft) => {
+                      await saveProjectContext(
+                        selectedProject.id,
+                        draft.objective,
+                        draft.background,
+                        draft.instructions
+                      );
+                      setProjectObjective(draft.objective);
+                      setProjectBackground(draft.background);
+                      setProjectInstructions(draft.instructions);
+                    }}
+                  />
+                )}
 
                 <div className="project-detail-section">
                   <h2>{t("projects.workspace.title")}</h2>
@@ -1615,6 +1703,13 @@ async function handleToggleConnection(connection: AIConnection) {
           )}
 
 
+          {active === "transfers" && (
+            <AITransferWorkspace
+              projects={projects}
+              language={language}
+              onBack={() => setActive("overview")}
+            />
+          )}
           {active === "settings" && (
             <section className="settings-panel">
               <div className="settings-section">
@@ -1634,6 +1729,39 @@ async function handleToggleConnection(connection: AIConnection) {
                   </select>
                 </div>
 
+                <div className="settings-import-section">
+                  <h3>{t("settings.import.title")}</h3>
+                  <p>{t("settings.import.description")}</p>
+
+                  <div className="settings-field">
+                    <label htmlFor="max-import-file-size">
+                      {t("settings.import.maxFileSize")}
+                    </label>
+                    <p>{t("settings.import.maxFileSize.description")}</p>
+                    <input
+                      id="max-import-file-size"
+                      type="number"
+                      min="1"
+                      max="1024"
+                      step="1"
+                      value={maxImportFileSize}
+                      onChange={(event) =>
+                        void changeMaxImportFileSize(event.target.value)
+                      }
+                    />
+                    <p>{t("settings.import.maxFileSize.unit")}</p>
+                  </div>
+
+                  {settingsError && (
+                    <div className="playground-error" role="alert">
+                      {settingsError}
+                    </div>
+                  )}
+
+                  {settingsSuccess && (
+                    <p role="status">{settingsSuccess}</p>
+                  )}
+                </div>
                 {languageError && (
                   <div className="playground-error" role="alert">
                     {languageError}
@@ -1652,10 +1780,3 @@ async function handleToggleConnection(connection: AIConnection) {
     </main>
   );
 }
-
-
-
-
-
-
-

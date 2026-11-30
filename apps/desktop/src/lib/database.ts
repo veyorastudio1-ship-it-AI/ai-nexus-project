@@ -1,4 +1,3 @@
-﻿
 import Database from "@tauri-apps/plugin-sql";
 
 let database: Database | null = null;
@@ -24,6 +23,32 @@ export interface Project {
   name: string;
   description: string;
   status: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface TransferPackage {
+  title: string;
+  objective: string;
+  context: string;
+  instructions: string;
+  constraints: string;
+  progress: string;
+  next_action: string;
+
+  custom_ai_name?: string;
+  custom_ai_url?: string;
+}
+
+export type TransferStatus = "draft" | "ready" | "transferred";
+
+export interface AITransfer {
+  id: string;
+  title: string;
+  source_ai: string;
+  destination_ai: string;
+  package_data: TransferPackage;
+  status: TransferStatus;
+  transfer_method: string;
   created_at: string;
   updated_at: string;
 }
@@ -96,6 +121,19 @@ export async function initDatabase(): Promise<Database> {
       objective TEXT DEFAULT '',
       background TEXT DEFAULT '',
       instructions TEXT DEFAULT '',
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await database.execute(`
+    CREATE TABLE IF NOT EXISTS ai_transfers (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      source_ai TEXT DEFAULT '',
+      destination_ai TEXT DEFAULT '',
+      package_data TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      transfer_method TEXT DEFAULT '',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -388,5 +426,97 @@ export async function setAppSetting(
        value = $2,
        updated_at = CURRENT_TIMESTAMP`,
     [key, value]
+  );
+}
+
+
+ // AI TRANSFERS
+
+export async function getTransfers(): Promise<AITransfer[]> {
+  const db = await initDatabase();
+
+  const result = await db.select<{ id: string; title: string; source_ai: string; destination_ai: string; package_data: string; status: TransferStatus; transfer_method: string; created_at: string; updated_at: string }[]>(
+    "SELECT * FROM ai_transfers ORDER BY updated_at DESC"
+  );
+
+  return result.map((item) => ({
+    ...item,
+    package_data: JSON.parse(item.package_data) as TransferPackage,
+  }));
+}
+
+export async function getTransferById(id: string): Promise<AITransfer | null> {
+  const db = await initDatabase();
+
+  const result = await db.select<({ id: string; title: string; source_ai: string; destination_ai: string; package_data: string; status: TransferStatus; transfer_method: string; created_at: string; updated_at: string })[]>(
+    "SELECT * FROM ai_transfers WHERE id = $1",
+    [id]
+  );
+
+  if (result.length === 0) return null;
+
+  return {
+    ...result[0],
+    package_data: JSON.parse(result[0].package_data) as TransferPackage,
+  };
+}
+
+export async function addTransfer(
+  transfer: Omit<AITransfer, "id" | "created_at" | "updated_at">
+): Promise<string> {
+  const db = await initDatabase();
+  const id = crypto.randomUUID();
+
+  await db.execute(
+    `INSERT INTO ai_transfers
+      (id, title, source_ai, destination_ai, package_data, status, transfer_method)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      id,
+      transfer.title.trim(),
+      transfer.source_ai,
+      transfer.destination_ai,
+      JSON.stringify(transfer.package_data),
+      transfer.status,
+      transfer.transfer_method,
+    ]
+  );
+
+  return id;
+}
+export async function updateTransfer(
+  id: string,
+  transfer: Omit<AITransfer, "id" | "created_at" | "updated_at">
+): Promise<void> {
+  const db = await initDatabase();
+
+  await db.execute(
+    `UPDATE ai_transfers
+     SET title = $1,
+         source_ai = $2,
+         destination_ai = $3,
+         package_data = $4,
+         status = $5,
+         transfer_method = $6,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = $7`,
+    [
+      transfer.title,
+      transfer.source_ai,
+      transfer.destination_ai,
+      JSON.stringify(transfer.package_data),
+      transfer.status,
+      transfer.transfer_method,
+      id
+    ]
+  );
+}
+
+export async function deleteTransfer(id: string): Promise<void> {
+  const db = await initDatabase();
+
+  await db.execute(
+    "DELETE FROM ai_transfers WHERE id = $1",
+    [id]
   );
 }
