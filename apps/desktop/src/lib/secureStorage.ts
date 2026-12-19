@@ -10,14 +10,6 @@ export async function saveApiKey(
   });
 }
 
-export async function getApiKey(
-  connectionId: string
-): Promise<string> {
-  return invoke("get_api_key", {
-    connectionId,
-  });
-}
-
 export async function deleteApiKey(
   connectionId: string
 ): Promise<void> {

@@ -13,22 +13,27 @@ import { readTextFile, stat } from "@tauri-apps/plugin-fs";
 import { getAppSetting } from "../lib/database";
 import { mergeConfirmedContext, type ProjectContextDraft } from "../lib/projectContextMerge";
 import { extractContextCandidates, type ContextCandidate, type ContextCategory } from "../lib/contextExtractor";
+import type { Language } from "../i18n";
 const SUPPORTED_IMPORT_EXTENSIONS = new Set([
   "txt", "md", "json", "js", "ts",
   "tsx", "jsx", "css", "py", "html", "sql"
 ]);
 
 interface ProjectImportPanelProps {
+  language?: Language;
   onClose?: () => void;
   existingContext: ProjectContextDraft;
   onApplyContext: (draft: ProjectContextDraft) => Promise<void>;
 }
 
 export default function ProjectImportPanel({
+  language = "en",
   onClose,
   existingContext,
   onApplyContext,
 }: ProjectImportPanelProps) {
+  const isId = language === "id";
+  const tr = (enText: string, idText: string) => (isId ? idText : enText);
   const [sourceName, setSourceName] = useState("");
   const [sourceContent, setSourceContent] = useState("");
   const [previewMode, setPreviewMode] = useState(false);
@@ -102,13 +107,19 @@ if (additions.length > 0) {
 
 if (duplicatePaths.length > 0) {
   window.alert(
-    `${duplicatePaths.length} duplicate file(s) skipped. ` +
-    `The selected file(s) have already been added.`
+    isId
+      ? `${duplicatePaths.length} file duplikat dilewati karena sudah ditambahkan.`
+      : `${duplicatePaths.length} duplicate file(s) skipped. The selected file(s) have already been added.`
   );
 }
     } catch (error) {
       console.error("File selection failed:", error);
-      window.alert("Unable to open the file picker. Please try again.");
+      window.alert(
+        tr(
+          "Unable to open the file picker. Please try again.",
+          "Gagal membuka pemilih file. Silakan coba lagi."
+        )
+      );
     }
   }
 
@@ -203,7 +214,7 @@ if (duplicatePaths.length > 0) {
       }
     } catch (error) {
       console.error("File reading process failed:", error);
-      window.alert("Unable to process selected files. Please try again.");
+      window.alert(tr("Unable to process selected files. Please try again.", "Gagal memproses file yang dipilih. Silakan coba lagi."));
     } finally {
       setIsReadingFiles(false);
     }
@@ -285,7 +296,7 @@ if (duplicatePaths.length > 0) {
     } catch (error) {
       console.error("Failed to apply Project Context:", error);
       setApplyContextError(
-        error instanceof Error ? error.message : "Failed to save Project Context."
+        error instanceof Error ? error.message : tr("Failed to save Project Context.", "Gagal menyimpan Konteks Proyek.")
       );
     } finally {
       setIsApplyingContext(false);
@@ -293,17 +304,17 @@ if (duplicatePaths.length > 0) {
   }
   function getCategoryLabel(category: ContextCategory): string {
     const labels: Record<ContextCategory, string> = {
-      objective: "Objective",
-      background: "Background",
-      instruction: "Instruction",
-      decision: "Decision",
-      requirement: "Requirement",
-      constraint: "Constraint",
-      progress: "Progress",
-      pending_task: "Pending Task",
-      issue_risk: "Issue / Risk",
-      next_action: "Next Action",
-      technical_context: "Technical Context",
+      objective: tr("Objective", "Tujuan"),
+      background: tr("Background", "Latar Belakang"),
+      instruction: tr("Instruction", "Instruksi"),
+      decision: tr("Decision", "Keputusan"),
+      requirement: tr("Requirement", "Kebutuhan"),
+      constraint: tr("Constraint", "Batasan"),
+      progress: tr("Progress", "Progres"),
+      pending_task: tr("Pending Task", "Tugas Tertunda"),
+      issue_risk: tr("Issue / Risk", "Masalah / Risiko"),
+      next_action: tr("Next Action", "Langkah Selanjutnya"),
+      technical_context: tr("Technical Context", "Konteks Teknis"),
     };
 
     return labels[category];
@@ -316,7 +327,7 @@ if (duplicatePaths.length > 0) {
             <FileText size={22} />
           </div>
           <div>
-            <h2>Import Project Context</h2>
+            <h2>{tr("Import Project Context", "Impor Konteks Proyek")}</h2>
             <p>
               Bring existing conversations, notes, or documentation
               into this project.
@@ -329,19 +340,19 @@ if (duplicatePaths.length > 0) {
         <div className="project-import-form">
           <div className="project-import-field">
             <label htmlFor="project-import-source">
-              Source Name
+              {tr("Source Name", "Nama Sumber")}
             </label>
             <input
               id="project-import-source"
               type="text"
               value={sourceName}
               onChange={(event) => setSourceName(event.target.value)}
-              placeholder="e.g. ChatGPT conversation, Project notes"
+              placeholder={tr("e.g. ChatGPT conversation, Project notes", "Contoh: Percakapan ChatGPT, catatan proyek")}
             />
           </div>
 
           <div className="project-import-field">
-            <label>Project Files</label>
+            <label>{tr("Project Files", "File Proyek")}</label>
             <div className="project-import-file-picker">
               <button
                 type="button"
@@ -350,11 +361,11 @@ if (duplicatePaths.length > 0) {
                 disabled={isReadingFiles}
               >
                 <FilePlus2 size={16} />
-                Select Files
+                {tr("Select Files", "Pilih File")}
               </button>
 
               <span className="project-import-file-count">
-                {selectedFiles.length} files selected
+                {selectedFiles.length} {tr("files selected", "file dipilih")}
               </span>
             </div>
 
@@ -368,11 +379,11 @@ if (duplicatePaths.length > 0) {
                         <span className="project-import-file-details">
                           <strong>{file.name}</strong>
                           <small>
-                            {file.status === "pending" && "Pending"}
-                            {file.status === "reading" && "Reading..."}
+                            {file.status === "pending" && tr("Pending", "Menunggu")}
+                            {file.status === "reading" && tr("Reading...", "Membaca...")}
                             {file.status === "success" &&
                               `Read successfully · ${formatFileSize(file.size ?? 0)}`}
-                            {file.status === "error" && "Failed"}
+                            {file.status === "error" && tr("Failed", "Gagal")}
                           </small>
                           {file.error && (
                             <small className="project-import-file-error">
@@ -385,7 +396,7 @@ if (duplicatePaths.length > 0) {
                         type="button"
                         onClick={() => handleRemoveFile(file.path)}
                         aria-label={`Remove ${file.name}`}
-                        title="Remove file"
+                        title={tr("Remove file", "Hapus file")}
                         disabled={isReadingFiles}
                       >
                         <X size={15} />
@@ -405,10 +416,10 @@ if (duplicatePaths.length > 0) {
                     }
                   >
                     {isReadingFiles
-                      ? "Reading Files..."
+                      ? tr("Reading Files...", "Membaca File...")
                       : selectedFiles.some((file) => file.status === "error")
-                        ? "Retry Failed Files"
-                        : "Read Files"}
+                        ? tr("Retry Failed Files", "Coba Ulang File Gagal")
+                        : tr("Read Files", "Baca File")}
                   </button>
                 </div>
               </>
@@ -417,14 +428,14 @@ if (duplicatePaths.length > 0) {
 
           <div className="project-import-field">
             <label htmlFor="project-import-content">
-              Imported Content
+              {tr("Imported Content", "Konten Impor")}
             </label>
 
             <div className="project-import-textarea-wrapper">
               <div className="project-import-textarea-toolbar">
                 <span>
                   <ClipboardPaste size={15} />
-                  Paste your content below
+                  {tr("Paste your content below", "Tempel konten Anda di bawah")}
                 </span>
               </div>
 
@@ -450,7 +461,7 @@ if (duplicatePaths.length > 0) {
                 className="project-import-secondary-button"
                 onClick={onClose}
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
             )}
 
@@ -474,7 +485,7 @@ if (duplicatePaths.length > 0) {
               }
             >
               <Eye size={16} />
-              Review Import
+              {tr("Review Import", "Tinjau Impor")}
             </button>
           </div>
         </div>
@@ -482,8 +493,8 @@ if (duplicatePaths.length > 0) {
         <div className="project-import-preview">
           <div className="project-import-preview-header">
             <div>
-              <h3>Context Extraction Review</h3>
-              <p>Review extracted information before it can be used in this project.</p>
+              <h3>{tr("Context Extraction Review", "Tinjauan Ekstraksi Konteks")}</h3>
+              <p>{tr("Review extracted information before it can be used in this project.", "Tinjau informasi yang diekstrak sebelum digunakan dalam proyek ini.")}</p>
             </div>
             <button
               type="button"
@@ -494,7 +505,7 @@ if (duplicatePaths.length > 0) {
               }}
             >
               <Pencil size={15} />
-              Back to Preview
+              {tr("Back to Preview", "Kembali ke Pratinjau")}
             </button>
           </div>
 
@@ -504,22 +515,22 @@ if (duplicatePaths.length > 0) {
               <strong>{contextCandidates.length}</strong>
             </div>
             <div>
-              <span className="project-import-label">Confirmed</span>
+              <span className="project-import-label">{tr("Confirmed", "Dikonfirmasi")}</span>
               <strong>{contextCandidates.filter((item) => item.status === "confirmed").length}</strong>
             </div>
             <div>
-              <span className="project-import-label">Rejected</span>
+              <span className="project-import-label">{tr("Rejected", "Ditolak")}</span>
               <strong>{contextCandidates.filter((item) => item.status === "rejected").length}</strong>
             </div>
             <div>
-              <span className="project-import-label">Needs Review</span>
+              <span className="project-import-label">{tr("Needs Review", "Perlu Tinjauan")}</span>
               <strong>{contextCandidates.filter((item) => item.status === "needs_review").length}</strong>
             </div>
           </div>
 
           {reviewComplete && (
             <div className="project-import-preview-source">
-              <h4>Review Completed</h4>
+              <h4>{tr("Review Completed", "Tinjauan Selesai")}</h4>
               <p>
                 {contextCandidates.filter((item) => item.status === "confirmed").length} candidates confirmed.
                 {" "}
@@ -527,13 +538,13 @@ if (duplicatePaths.length > 0) {
                 {" "}
                 {contextCandidates.filter((item) => item.status === "needs_review").length} still need review.
               </p>
-              <p>Nothing has been saved to Project Context yet.</p>
+              <p>{tr("Nothing has been saved to Project Context yet.", "Belum ada yang disimpan ke Konteks Proyek.")}</p>
             </div>
           )}
 
           {contextCandidates.length === 0 ? (
             <div className="project-import-preview-source">
-              <h4>No Context Candidates Found</h4>
+              <h4>{tr("No Context Candidates Found", "Tidak Ada Kandidat Konteks")}</h4>
               <p>
                 The local extraction rules did not identify any matching information.
                 You can return to the preview and edit your source content.
@@ -554,9 +565,9 @@ if (duplicatePaths.length > 0) {
                       </p>
                     </div>
                     <strong>
-                      {candidate.status === "confirmed" && "Confirmed"}
-                      {candidate.status === "rejected" && "Rejected"}
-                      {candidate.status === "needs_review" && "Needs Review"}
+                      {candidate.status === "confirmed" && tr("Confirmed", "Dikonfirmasi")}
+                      {candidate.status === "rejected" && tr("Rejected", "Ditolak")}
+                      {candidate.status === "needs_review" && tr("Needs Review", "Perlu Tinjauan")}
                     </strong>
                   </div>
 
@@ -568,14 +579,14 @@ if (duplicatePaths.length > 0) {
                       className="project-import-secondary-button"
                       onClick={() => updateCandidateStatus(candidate.id, "confirmed")}
                     >
-                      Confirm
+                      {tr("Confirm", "Konfirmasi")}
                     </button>
                     <button
                       type="button"
                       className="project-import-secondary-button"
                       onClick={() => updateCandidateStatus(candidate.id, "rejected")}
                     >
-                      Reject
+                      {tr("Reject", "Tolak")}
                     </button>
                     <button
                       type="button"
@@ -596,7 +607,7 @@ if (duplicatePaths.length > 0) {
               className="project-import-secondary-button"
               onClick={() => setReviewComplete(false)}
             >
-              Continue Reviewing
+              {tr("Continue Reviewing", "Lanjutkan Tinjauan")}
             </button>
             <button
               type="button"
@@ -604,7 +615,7 @@ if (duplicatePaths.length > 0) {
               onClick={() => { setReviewComplete(true); setIntegrationPreview(true); setApplyContextError(""); }}
               disabled={contextCandidates.length === 0}
             >
-              Preview Project Context
+              {tr("Preview Project Context", "Pratinjau Konteks Proyek")}
             </button>
           </div>
         </div>
@@ -612,8 +623,8 @@ if (duplicatePaths.length > 0) {
         <div className="project-import-preview">
           <div className="project-import-preview-header">
             <div>
-              <h3>Project Context Integration Preview</h3>
-              <p>Review the merged context before saving it to your project.</p>
+              <h3>{tr("Project Context Integration Preview", "Pratinjau Integrasi Konteks Proyek")}</h3>
+              <p>{tr("Review the merged context before saving it to your project.", "Tinjau konteks gabungan sebelum menyimpannya ke proyek.")}</p>
             </div>
             <button
               type="button"
@@ -621,7 +632,7 @@ if (duplicatePaths.length > 0) {
               onClick={() => setIntegrationPreview(false)}
               disabled={isApplyingContext}
             >
-              Back to Review
+              {tr("Back to Review", "Kembali ke Tinjauan")}
             </button>
           </div>
 
@@ -638,23 +649,23 @@ if (duplicatePaths.length > 0) {
                   onChange={(event) => setReplaceObjective(event.target.checked)}
                   disabled={isApplyingContext}
                 />
-                Replace the existing Project Objective with the confirmed imported objective
+                {tr("Replace the existing Project Objective with the confirmed imported objective", "Ganti Tujuan Proyek yang ada dengan tujuan hasil impor yang dikonfirmasi")}
               </label>
             </div>
           )}
 
           <section className="project-import-preview-source">
-            <h4>Project Objective</h4>
+            <h4>{tr("Project Objective", "Tujuan Proyek")}</h4>
             <pre>{contextDraft.objective || "(Empty)"}</pre>
           </section>
 
           <section className="project-import-preview-source">
-            <h4>Project Background</h4>
+            <h4>{tr("Project Background", "Latar Belakang Proyek")}</h4>
             <pre>{contextDraft.background || "(Empty)"}</pre>
           </section>
 
           <section className="project-import-preview-source">
-            <h4>Project Instructions</h4>
+            <h4>{tr("Project Instructions", "Instruksi Proyek")}</h4>
             <pre>{contextDraft.instructions || "(Empty)"}</pre>
           </section>
 
@@ -679,7 +690,7 @@ if (duplicatePaths.length > 0) {
               onClick={() => void handleApplyContext()}
               disabled={isApplyingContext}
             >
-              {isApplyingContext ? "Applying..." : "Apply to Project Context"}
+              {isApplyingContext ? tr("Applying...", "Menerapkan...") : tr("Apply to Project Context", "Terapkan ke Konteks Proyek")}
             </button>
           </div>
         </div>
@@ -687,8 +698,8 @@ if (duplicatePaths.length > 0) {
         <div className="project-import-preview">
           <div className="project-import-preview-header">
             <div>
-              <h3>Import Preview</h3>
-              <p>Review your source before continuing.</p>
+              <h3>{tr("Import Preview", "Pratinjau Impor")}</h3>
+              <p>{tr("Review your source before continuing.", "Tinjau sumber Anda sebelum melanjutkan.")}</p>
             </div>
 
             <button
@@ -703,12 +714,12 @@ if (duplicatePaths.length > 0) {
 
           <div className="project-import-preview-info">
             <div>
-              <span className="project-import-label">Source</span>
+              <span className="project-import-label">{tr("Source", "Sumber")}</span>
               <strong>{sourceName.trim() || "Untitled Import"}</strong>
             </div>
 
             <div>
-              <span className="project-import-label">Content</span>
+              <span className="project-import-label">{tr("Content", "Konten")}</span>
               <strong>
                 {wordCount.toLocaleString()} words ·{" "}
                 {sourceContent.length.toLocaleString()} characters
@@ -719,7 +730,7 @@ if (duplicatePaths.length > 0) {
           <div className="project-import-preview-content">
             {sourceContent.trim() && (
               <section className="project-import-preview-source">
-                <h4>Pasted Content</h4>
+                <h4>{tr("Pasted Content", "Konten yang Ditempel")}</h4>
                 <pre>{sourceContent}</pre>
               </section>
             )}
@@ -746,7 +757,7 @@ if (duplicatePaths.length > 0) {
               className="project-import-secondary-button"
               onClick={() => setPreviewMode(false)}
             >
-              Back to Edit
+              {tr("Back to Edit", "Kembali ke Edit")}
             </button>
 
             <button
@@ -754,7 +765,7 @@ if (duplicatePaths.length > 0) {
               className="project-import-primary-button"
               onClick={handleExtractContext}
             >
-              Extract Context
+              {tr("Extract Context", "Ekstrak Konteks")}
             </button>
           </div>
         </div>

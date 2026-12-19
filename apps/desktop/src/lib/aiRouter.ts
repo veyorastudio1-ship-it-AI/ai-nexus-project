@@ -1,6 +1,7 @@
 import type { AIConnection } from "./database";
-import { getApiKey, hasApiKey } from "./secureStorage";
+import { hasApiKey } from "./secureStorage";
 import { sendAIRequest, type AIResponse, type AIMessage } from "./ai";
+import { getProviderPreset } from "./providers";
 
 export interface AIRouterRequest {
   prompt?: string;
@@ -41,7 +42,11 @@ export async function routeAIRequest(
     connection = activeConnections[0];
   }
 
-  if (!connection.base_url?.trim()) {
+  const preset = getProviderPreset(connection.provider);
+  const resolvedBaseUrl =
+    connection.base_url?.trim() || preset.defaultBaseUrl;
+
+  if (!resolvedBaseUrl) {
     throw new Error("AI connection Base URL is missing.");
   }
 
@@ -49,17 +54,17 @@ export async function routeAIRequest(
     throw new Error("AI connection model is missing.");
   }
 
-  const keyExists = await hasApiKey(connection.id);
-
-  if (!keyExists) {
-    throw new Error("API Key is not saved for this connection.");
+  if (preset.requiresApiKey) {
+    const keyExists = await hasApiKey(connection.id);
+    if (!keyExists) {
+      throw new Error("API Key is not saved for this connection.");
+    }
   }
 
-  const apiKey = await getApiKey(connection.id);
-
   return sendAIRequest({
-    baseUrl: connection.base_url,
-    apiKey,
+    connectionId: connection.id,
+    provider: connection.provider,
+    baseUrl: resolvedBaseUrl,
     model: connection.model,
     prompt: request.prompt,
     messages: request.messages,

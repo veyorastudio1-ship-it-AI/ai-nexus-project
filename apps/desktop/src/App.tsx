@@ -19,8 +19,15 @@ import {
   FileText,
   BookOpen,
   Power,
+  ExternalLink,
+  Activity,
+  Download,
+  Upload,
 } from "lucide-react";
 
+import { save, open } from "@tauri-apps/plugin-dialog";
+import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { isEncryptedBackupContent, parseBackup, serializeBackup } from "./lib/backup";
 import {
   initDatabase,
   getAppSetting,
@@ -44,6 +51,8 @@ import {
   deleteProject,
   getProjectContext,
   saveProjectContext,
+  exportDatabaseData,
+  importDatabaseData,
   type ProjectContext,
   type Project,
   type MemoryItem,
@@ -51,7 +60,10 @@ import {
   type AIConnection,
 } from "./lib/database";
 
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { routeAIRequest } from "./lib/aiRouter";
+import { testAIConnection } from "./lib/ai";
+import { PROVIDER_PRESETS, getProviderPreset, validateProviderBaseUrl } from "./lib/providers";
 import AITransferWorkspace from "./components/AITransferWorkspace";
 import ProjectImportPanel from "./components/ProjectImportPanel";
 import { translate, type Language, type TranslationKey } from "./i18n";
@@ -99,16 +111,16 @@ export default function App() {
     const parsedValue = Number(value);
 
     if (!Number.isInteger(parsedValue) || parsedValue < 1 || parsedValue > 1024) {
-      setSettingsError("Maximum file size must be between 1 and 1024 MB.");
+      setSettingsError(t("settings.import.maxFileSize.invalid"));
       return;
     }
 
     try {
       await setAppSetting("max_import_file_size_mb", String(parsedValue));
-      setSettingsSuccess("Maximum file size saved successfully.");
+      setSettingsSuccess(t("settings.import.maxFileSize.saved"));
     } catch (error) {
       console.error("Failed to save maximum file size:", error);
-      setSettingsError("Failed to save maximum file size.");
+      setSettingsError(t("settings.import.maxFileSize.error"));
     }
   }
   const t = (key: TranslationKey) => translate(language, key);
@@ -119,7 +131,98 @@ export default function App() {
       await setAppSetting("language", next);
     } catch (error) {
       console.error("Failed to save language preference:", error);
-      setLanguageError("Failed to save language preference.");
+      setLanguageError(t("settings.language.error"));
+    }
+  }
+
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [backupRestoreMode, setBackupRestoreMode] = useState<"merge" | "replace">("merge");
+  const [backupBusy, setBackupBusy] = useState<"export" | "restore" | null>(null);
+  const [backupMessage, setBackupMessage] = useState("");
+  const [backupError, setBackupError] = useState("");
+
+  async function handleExportBackup() {
+    setBackupError("");
+    setBackupMessage("");
+    setBackupBusy("export");
+    try {
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const targetPath = await save({
+        defaultPath: `ai-nexus-backup-${dateStamp}.json`,
+        filters: [{ name: "AI Nexus Backup (JSON)", extensions: ["json"] }],
+      });
+      if (!targetPath) return;
+
+      const data = await exportDatabaseData();
+      const serialized = await serializeBackup(data, backupPassphrase);
+      await writeTextFile(targetPath, serialized);
+      setBackupMessage(t("settings.backup.exportSuccess"));
+    } catch (error) {
+      console.error("Backup export failed:", error);
+      setBackupError(
+        error instanceof Error ? error.message : t("settings.backup.error")
+      );
+    } finally {
+      setBackupBusy(null);
+    }
+  }
+
+  async function handleRestoreBackup() {
+    setBackupError("");
+    setBackupMessage("");
+
+    if (
+      backupRestoreMode === "replace" &&
+      !window.confirm(t("settings.backup.replaceConfirm"))
+    ) {
+      return;
+    }
+
+    setBackupBusy("restore");
+    try {
+      const selected = await open({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "AI Nexus Backup (JSON)", extensions: ["json"] }],
+      });
+      if (!selected || Array.isArray(selected)) return;
+
+      const raw = await readTextFile(selected);
+      if (isEncryptedBackupContent(raw) && !backupPassphrase.trim()) {
+        throw new Error(
+          language === "id"
+            ? "Backup ini terenkripsi. Masukkan passphrase terlebih dahulu."
+            : "This backup is encrypted. Please enter the passphrase first."
+        );
+      }
+
+      const parsed = await parseBackup(raw, backupPassphrase);
+      await importDatabaseData(parsed.data, backupRestoreMode);
+
+      const [memoryData, knowledgeData, connectionData, projectData, savedLang] =
+        await Promise.all([
+          getMemories(),
+          getKnowledgeItems(),
+          getAIConnections(),
+          getProjects(),
+          getAppSetting("language"),
+        ]);
+
+      setMemories(memoryData);
+      setKnowledgeItems(knowledgeData);
+      setAIConnections(connectionData);
+      setProjects(projectData);
+      if (savedLang === "id" || savedLang === "en") {
+        setLanguage(savedLang);
+      }
+      setBackupMessage(t("settings.backup.restoreSuccess"));
+    } catch (error) {
+      console.error("Backup restore failed:", error);
+      setBackupError(
+        error instanceof Error ? error.message : t("settings.backup.error")
+      );
+    } finally {
+      setBackupBusy(null);
     }
   }
   const [databaseStatus, setDatabaseStatus] =
@@ -134,6 +237,8 @@ export default function App() {
   const [projectBackground, setProjectBackground] = useState("");
   const [projectInstructions, setProjectInstructions] = useState("");
   const [projectContextSaving, setProjectContextSaving] = useState(false);
+  const [projectContextMessage, setProjectContextMessage] = useState("");
+  const [projectContextError, setProjectContextError] = useState("");
   const [importPanelOpen, setImportPanelOpen] = useState(false);
   const [projectFormOpen, setProjectFormOpen] = useState(false);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
@@ -162,6 +267,8 @@ export default function App() {
   const [connectionApiKey, setConnectionApiKey] = useState("");
   const [connectionHasApiKey, setConnectionHasApiKey] = useState(false);
   const [savingConnection, setSavingConnection] = useState(false);
+  const [testingConnectionId, setTestingConnectionId] = useState<string | null>(null);
+  const [connectionStatusMessage, setConnectionStatusMessage] = useState("");
 
   const [playgroundConnectionId, setPlaygroundConnectionId] = useState("");
   const [playgroundSystemPrompt, setPlaygroundSystemPrompt] = useState("");
@@ -275,6 +382,8 @@ export default function App() {
     setProjectObjective("");
     setProjectBackground("");
     setProjectInstructions("");
+    setProjectContextMessage("");
+    setProjectContextError("");
     void loadProjectContext(project.id);
   }
 
@@ -282,6 +391,8 @@ export default function App() {
     if (!selectedProject) return;
 
     setProjectContextSaving(true);
+    setProjectContextMessage("");
+    setProjectContextError("");
 
     try {
       await saveProjectContext(
@@ -290,8 +401,10 @@ export default function App() {
         projectBackground,
         projectInstructions
       );
+      setProjectContextMessage(t("projects.context.saved"));
     } catch (error) {
       console.error("Failed to save project context:", error);
+      setProjectContextError(t("projects.context.saveError"));
     } finally {
       setProjectContextSaving(false);
     }
@@ -310,7 +423,7 @@ export default function App() {
 
   async function handleSaveProject() {
     if (!projectName.trim()) {
-      setProjectError("Nama project wajib diisi.");
+      setProjectError(t("projects.validation.nameRequired"));
       return;
     }
 
@@ -334,14 +447,12 @@ export default function App() {
       closeProjectForm();
     } catch (error) {
       console.error("Failed to save project:", error);
-      setProjectError("Gagal menyimpan project. Silakan coba lagi.");
+      setProjectError(t("projects.error.save"));
     }
   }
 
   async function handleDeleteProject(id: string) {
-    const confirmed = window.confirm(
-      "Apakah kamu yakin ingin menghapus project ini?"
-    );
+    const confirmed = window.confirm(t("projects.confirmDelete"));
 
     if (!confirmed) return;
 
@@ -350,7 +461,7 @@ export default function App() {
       await loadProjects();
     } catch (error) {
       console.error("Failed to delete project:", error);
-      setProjectError("Gagal menghapus project.");
+      setProjectError(t("projects.error.delete"));
     }
   }
 
@@ -393,7 +504,7 @@ export default function App() {
   
   async function handleSaveMemory() {
     if (!title.trim() || !content.trim()) {
-      setMemoryError("Judul dan isi memori wajib diisi.");
+      setMemoryError(t("library.validation.memoryRequired"));
       return;
     }
 
@@ -408,12 +519,12 @@ export default function App() {
       closeForm();
     } catch (error) {
       console.error("Failed to save memory:", error);
-      setMemoryError("Gagal menyimpan memori. Silakan coba lagi.");
+      setMemoryError(t("library.error.saveMemory"));
     }
   }
 async function handleSaveKnowledge() {
     if (!title.trim() || !content.trim()) {
-      setMemoryError("Judul dan isi dokumen wajib diisi.");
+      setMemoryError(t("library.validation.knowledgeRequired"));
       return;
     }
 
@@ -437,12 +548,12 @@ async function handleSaveKnowledge() {
       closeForm();
     } catch (error) {
       console.error("Failed to save knowledge item:", error);
-      setMemoryError("Gagal menyimpan dokumen. Silakan coba lagi.");
+      setMemoryError(t("library.error.saveKnowledge"));
     }
   }
 
   async function handleDeleteMemory(id: string) {
-    if (!window.confirm("Apakah kamu yakin ingin menghapus memori ini?")) {
+    if (!window.confirm(t("library.confirmDeleteMemory"))) {
       return;
     }
 
@@ -451,12 +562,12 @@ async function handleSaveKnowledge() {
       await loadMemories();
     } catch (error) {
       console.error("Failed to delete memory:", error);
-      setMemoryError("Gagal menghapus memori.");
+      setMemoryError(t("library.error.deleteMemory"));
     }
   }
 
   async function handleDeleteKnowledge(id: string) {
-    if (!window.confirm("Apakah kamu yakin ingin menghapus dokumen ini?")) {
+    if (!window.confirm(t("library.confirmDeleteKnowledge"))) {
       return;
     }
 
@@ -465,8 +576,22 @@ async function handleSaveKnowledge() {
       await loadKnowledgeItems();
     } catch (error) {
       console.error("Failed to delete knowledge item:", error);
-      setMemoryError("Gagal menghapus dokumen.");
+      setMemoryError(t("library.error.deleteKnowledge"));
     }
+  }
+
+  function handleProviderChange(nextProvider: string) {
+    const nextPreset = getProviderPreset(nextProvider);
+    const trimmedCurrentUrl = connectionBaseUrl.trim();
+    const isPresetDefault = PROVIDER_PRESETS.some(
+      (preset) => preset.defaultBaseUrl && preset.defaultBaseUrl === trimmedCurrentUrl
+    );
+    setConnectionProvider(nextProvider);
+    if (!trimmedCurrentUrl || isPresetDefault) {
+      setConnectionBaseUrl(nextPreset.defaultBaseUrl);
+    }
+    setConnectionError("");
+    setConnectionStatusMessage("");
   }
 
   function closeConnectionForm() {
@@ -480,6 +605,7 @@ async function handleSaveKnowledge() {
     setConnectionHasApiKey(false);
     setSavingConnection(false);
     setConnectionError("");
+    setConnectionStatusMessage("");
   }
 
   function openNewConnectionForm() {
@@ -517,12 +643,23 @@ async function handleSaveKnowledge() {
 
     async function handleSaveConnection() {
     if (!connectionName.trim()) {
-      setConnectionError("Nama koneksi wajib diisi.");
+      setConnectionError(t("connections.validation.nameRequired"));
       return;
+    }
+
+    const preset = getProviderPreset(connectionProvider);
+    const resolvedBaseUrl = connectionBaseUrl.trim() || preset.defaultBaseUrl;
+    if (resolvedBaseUrl) {
+      const urlError = validateProviderBaseUrl(resolvedBaseUrl);
+      if (urlError) {
+        setConnectionError(urlError);
+        return;
+      }
     }
 
     setSavingConnection(true);
     setConnectionError("");
+    setConnectionStatusMessage("");
 
     try {
       let connectionId = editingConnectionId;
@@ -532,14 +669,14 @@ async function handleSaveKnowledge() {
           editingConnectionId,
           connectionProvider,
           connectionName.trim(),
-          connectionBaseUrl.trim() || null,
+          resolvedBaseUrl || null,
           connectionModel.trim() || null
         );
       } else {
         connectionId = await addAIConnection(
           connectionProvider,
           connectionName.trim(),
-          connectionBaseUrl.trim() || null,
+          resolvedBaseUrl || null,
           connectionModel.trim() || null
         );
       }
@@ -552,9 +689,76 @@ async function handleSaveKnowledge() {
       closeConnectionForm();
     } catch (error) {
       console.error("Failed to save AI connection:", error);
-      setConnectionError("Gagal menyimpan koneksi AI atau API Key.");
+      setConnectionError(t("connections.error.save"));
     } finally {
       setSavingConnection(false);
+    }
+  }
+
+  async function handleDeleteSavedApiKey() {
+    if (!editingConnectionId) return;
+    if (!window.confirm(t("connections.apiKey.deleteConfirm"))) return;
+
+    setConnectionError("");
+    setConnectionStatusMessage("");
+    try {
+      await deleteApiKey(editingConnectionId);
+      setConnectionHasApiKey(false);
+      setConnectionApiKey("");
+      setConnectionStatusMessage(t("connections.apiKey.deleted"));
+    } catch (error) {
+      console.error("Failed to remove API key:", error);
+      setConnectionError(t("connections.error.deleteApiKey"));
+    }
+  }
+
+  async function handleOpenProviderApiKeyPage(provider: string) {
+    const preset = getProviderPreset(provider);
+    if (!preset.apiKeyUrl || !preset.apiKeyUrl.startsWith("https://")) {
+      return;
+    }
+
+    setConnectionError("");
+    try {
+      await openUrl(preset.apiKeyUrl);
+    } catch (error) {
+      console.error("Failed to open provider API key page:", error);
+      setConnectionError(t("connections.apiKey.openError"));
+    }
+  }
+
+  async function handleTestConnection(connection: AIConnection) {
+    const preset = getProviderPreset(connection.provider);
+    const resolvedBaseUrl = connection.base_url?.trim() || preset.defaultBaseUrl;
+    if (!resolvedBaseUrl) {
+      setConnectionError(t("connections.test.missingBaseUrl"));
+      return;
+    }
+    if (!connection.model?.trim()) {
+      setConnectionError(t("connections.test.missingModel"));
+      return;
+    }
+
+    setTestingConnectionId(connection.id);
+    setConnectionError("");
+    setConnectionStatusMessage("");
+    try {
+      const result = await testAIConnection({
+        connectionId: connection.id,
+        provider: connection.provider,
+        baseUrl: resolvedBaseUrl,
+        model: connection.model,
+      });
+      setConnectionStatusMessage(
+        `${t("connections.test.success")}: ${connection.display_name} (${result.model})`
+      );
+    } catch (error) {
+      console.error("Connection test failed:", error);
+      setConnectionError(
+        error instanceof Error ? error.message : "Connection test failed."
+      );
+    } finally {
+      setTestingConnectionId(null);
     }
   }
 async function handleToggleConnection(connection: AIConnection) {
@@ -566,21 +770,26 @@ async function handleToggleConnection(connection: AIConnection) {
       await loadAIConnections();
     } catch (error) {
       console.error("Failed to update connection status:", error);
-      setConnectionError("Gagal mengubah status koneksi.");
+      setConnectionError(t("connections.error.toggle"));
     }
   }
 
   async function handleDeleteConnection(id: string) {
-    if (!window.confirm("Apakah kamu yakin ingin menghapus koneksi ini?")) {
+    if (!window.confirm(t("connections.confirmDelete"))) {
       return;
     }
 
     try {
       await deleteAIConnection(id);
+      try {
+        await deleteApiKey(id);
+      } catch (keyError) {
+        console.warn("Failed to delete API key from credential store:", keyError);
+      }
       await loadAIConnections();
     } catch (error) {
       console.error("Failed to delete AI connection:", error);
-      setConnectionError("Gagal menghapus koneksi.");
+      setConnectionError(t("connections.error.delete"));
     }
   }
 
@@ -590,7 +799,7 @@ async function handleToggleConnection(connection: AIConnection) {
     if (!prompt || playgroundLoading) return;
 
     if (!playgroundConnectionId) {
-      setPlaygroundError("Pilih AI connection terlebih dahulu.");
+      setPlaygroundError(t("playground.error.selectConnection"));
       return;
     }
 
@@ -599,12 +808,12 @@ async function handleToggleConnection(connection: AIConnection) {
     );
 
     if (!selectedConnection) {
-      setPlaygroundError("AI connection tidak ditemukan.");
+      setPlaygroundError(t("playground.error.connectionNotFound"));
       return;
     }
 
     if (selectedConnection.is_active !== 1) {
-      setPlaygroundError("AI connection ini tidak aktif.");
+      setPlaygroundError(t("playground.error.connectionInactive"));
       return;
     }
 
@@ -677,7 +886,7 @@ async function handleToggleConnection(connection: AIConnection) {
       setPlaygroundError(
         error instanceof Error
           ? error.message
-          : "Gagal mengirim pesan ke AI."
+          : t("playground.error.sendFailed")
       );
     } finally {
       setPlaygroundLoading(false);
@@ -712,9 +921,9 @@ async function handleToggleConnection(connection: AIConnection) {
   const totalItems = isMemory ? memories.length : knowledgeItems.length;
 
   const statusText = {
-    connecting: "Connecting to local database...",
-    ready: "Local database is connected. Your data is stored on this device.",
-    error: "Unable to connect to the local database. Check the application logs.",
+    connecting: t("overview.database.statusConnecting"),
+    ready: t("overview.database.statusReady"),
+    error: t("overview.database.statusError"),
   };
 
   return (
@@ -724,11 +933,11 @@ async function handleToggleConnection(connection: AIConnection) {
           <div className="brand-mark">N</div>
           <div>
             <strong>AI NEXUS</strong>
-            <span>LOCAL WORKSPACE</span>
+            <span>{t("sidebar.tagline")}</span>
           </div>
         </div>
 
-        <div className="workspace-label">WORKSPACE</div>
+        <div className="workspace-label">{t("sidebar.workspace")}</div>
 
         <nav aria-label="Main navigation">
           {navItems.map((item) => {
@@ -756,7 +965,7 @@ async function handleToggleConnection(connection: AIConnection) {
 
         <div className="sidebar-bottom">
           <span className="local-indicator">
-            <i /> LOCAL MODE
+            <i /> {t("sidebar.localMode")}
           </span>
           <small>AI Nexus {"\u00B7"} v0.1.0</small>
         </div>
@@ -813,7 +1022,7 @@ async function handleToggleConnection(connection: AIConnection) {
                   {databaseStatus === "ready"
                     ? t("overview.database.connected")
                     : databaseStatus === "error"
-                      ? "ERROR"
+                      ? t("overview.database.failed")
                       : t("overview.database.connecting")}
                 </span>
               </div>
@@ -828,9 +1037,8 @@ async function handleToggleConnection(connection: AIConnection) {
               <div className="module-grid">
                 <button
                   type="button"
-                  className="module-card"
+                  className="module-card module-card-button"
                   onClick={() => setActive("memory")}
-                  style={{ textAlign: "left", color: "inherit", cursor: "pointer", font: "inherit", border: 0, width: "100%" }}
                 >
                   <span className="module-icon">
                     <Brain size={23} />
@@ -840,14 +1048,13 @@ async function handleToggleConnection(connection: AIConnection) {
                     {t('overview.memory.description')}
                   </p>
                   <strong>{memories.length} {t('overview.memory.saved')}</strong>
-                  <span className="module-state">OPEN MODULE →</span>
+                  <span className="module-state">{t("overview.modules.open")} →</span>
                 </button>
 
                 <button
                   type="button"
-                  className="module-card"
+                  className="module-card module-card-button"
                   onClick={() => setActive("knowledge")}
-                  style={{ textAlign: "left", color: "inherit", cursor: "pointer", font: "inherit", border: 0, width: "100%" }}
                 >
                   <span className="module-icon">
                     <Library size={23} />
@@ -857,14 +1064,13 @@ async function handleToggleConnection(connection: AIConnection) {
                     {t('overview.knowledge.description')}
                   </p>
                   <strong>{knowledgeItems.length} {t('overview.knowledge.saved')}</strong>
-                  <span className="module-state">OPEN MODULE →</span>
+                  <span className="module-state">{t("overview.modules.open")} →</span>
                 </button>
 
                 <button
                   type="button"
-                  className="module-card"
+                  className="module-card module-card-button"
                   onClick={() => setActive("connections")}
-                  style={{ textAlign: "left", color: "inherit", cursor: "pointer", font: "inherit", border: 0, width: "100%" }}
                 >
                   <span className="module-icon">
                     <PlugZap size={23} />
@@ -876,13 +1082,12 @@ async function handleToggleConnection(connection: AIConnection) {
                   <strong>
                     {aiConnections.length} {t('overview.connections.count')} · {aiConnections.filter((item) => item.is_active === 1).length} {t('overview.connections.active')}
                   </strong>
-                  <span className="module-state">OPEN MODULE →</span>
+                  <span className="module-state">{t("overview.modules.open")} →</span>
                 </button>
                 <button
                   type="button"
-                  className="module-card"
+                  className="module-card module-card-button"
                   onClick={() => setActive("transfers")}
-                  style={{ textAlign: "left", color: "inherit", cursor: "pointer", font: "inherit", border: 0, width: "100%" }}
                 >
                   <span className="module-icon">
                     <ArrowLeftRight size={23} />
@@ -891,7 +1096,7 @@ async function handleToggleConnection(connection: AIConnection) {
                   <p>
                     {t("overview.transfers.description")}
                   </p>
-                  <span className="module-state">OPEN MODULE →</span>
+                  <span className="module-state">{t("overview.modules.open")} →</span>
                 </button>
               </div>
 
@@ -978,8 +1183,7 @@ async function handleToggleConnection(connection: AIConnection) {
                   </div>
                   <h2>{t('projects.empty.title')}</h2>
                   <p>
-                    {t('projects.empty.createFirst')} to organize context, knowledge,
-                    and AI collaboration in one place.
+                    {t("projects.empty.description")}
                   </p>
                   <button
                     className="memory-add-button"
@@ -1022,7 +1226,7 @@ async function handleToggleConnection(connection: AIConnection) {
 
                       <h3>{project.name}</h3>
                       <p className="project-description">
-                        {project.description || "{t('projects.noDescription')}"}
+                        {project.description || t("projects.noDescription")}
                       </p>
 
                       <div className="project-card-footer">
@@ -1052,7 +1256,7 @@ async function handleToggleConnection(connection: AIConnection) {
                   </div>
                   <div>
                     <h1>{selectedProject.name}</h1>
-                    <p>{selectedProject.description || "{t('projects.noDescription')}"}</p>
+                    <p>{selectedProject.description || t("projects.noDescription")}</p>
                   </div>
                 </div>
 
@@ -1074,7 +1278,7 @@ async function handleToggleConnection(connection: AIConnection) {
                       className="project-import-toggle-button"
                       onClick={() => setImportPanelOpen(true)}
                     >
-                      Import Context
+                      {t("projects.importContext")}
                     </button>
                   </div>
 
@@ -1112,6 +1316,14 @@ async function handleToggleConnection(connection: AIConnection) {
                       />
                     </div>
 
+                    {projectContextMessage && (
+                      <p className="memory-success" role="status">{projectContextMessage}</p>
+                    )}
+
+                    {projectContextError && (
+                      <p className="memory-error" role="alert">{projectContextError}</p>
+                    )}
+
                     <div className="project-context-actions">
                       <button
                         className="project-context-save"
@@ -1128,6 +1340,7 @@ async function handleToggleConnection(connection: AIConnection) {
 
                 {importPanelOpen && selectedProject && (
                   <ProjectImportPanel
+                    language={language}
                     onClose={() => setImportPanelOpen(false)}
                     existingContext={{
                       objective: projectObjective,
@@ -1324,11 +1537,7 @@ async function handleToggleConnection(connection: AIConnection) {
                           {!isMemory && (
                             <FileText
                               size={15}
-                              style={{
-                                display: "inline",
-                                marginRight: 7,
-                                verticalAlign: "middle",
-                              }}
+                              className="knowledge-title-icon"
                             />
                           )}
                           {item.title}
@@ -1339,7 +1548,7 @@ async function handleToggleConnection(connection: AIConnection) {
                         {!isMemory &&
                           (item as KnowledgeItem).source && (
                             <span>
-                              Source: {(item as KnowledgeItem).source}
+                              {t("library.item.sourceLabel")} {(item as KnowledgeItem).source}
                             </span>
                           )}
 
@@ -1431,17 +1640,14 @@ async function handleToggleConnection(connection: AIConnection) {
                     id="connection-provider"
                     value={connectionProvider}
                     onChange={(event) =>
-                      setConnectionProvider(event.target.value)
+                      handleProviderChange(event.target.value)
                     }
                   >
-                    <option value="OpenAI Compatible">
-                      OpenAI Compatible
-                    </option>
-                    <option value="OpenAI">OpenAI</option>
-                    <option value="Anthropic">Anthropic</option>
-                    <option value="Google AI">Google AI</option>
-                    <option value="Ollama">Ollama (Local)</option>
-                    <option value="Custom">Custom Provider</option>
+                    {PROVIDER_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
                   </select>
 
                   <label htmlFor="connection-name">
@@ -1466,7 +1672,7 @@ async function handleToggleConnection(connection: AIConnection) {
                     onChange={(event) =>
                       setConnectionBaseUrl(event.target.value)
                     }
-                    placeholder={t("connections.url.placeholder")}
+                    placeholder={getProviderPreset(connectionProvider).defaultBaseUrl || t("connections.url.placeholder")}
                   />
 
                   <label htmlFor="connection-model">
@@ -1478,12 +1684,26 @@ async function handleToggleConnection(connection: AIConnection) {
                     onChange={(event) =>
                       setConnectionModel(event.target.value)
                     }
-                    placeholder={t("connections.model.placeholder")}
+                    placeholder={getProviderPreset(connectionProvider).modelPlaceholder || t("connections.model.placeholder")}
                   />
 
-                  <label htmlFor="connection-api-key">
-                    API Key
-                  </label>
+                  <div className="connection-api-key-header">
+                    <label htmlFor="connection-api-key">
+                      {getProviderPreset(connectionProvider).requiresApiKey
+                        ? t("connections.apiKey")
+                        : t("connections.apiKey.optional")}
+                    </label>
+                    {getProviderPreset(connectionProvider).apiKeyUrl && (
+                      <button
+                        type="button"
+                        className="connection-helper-button"
+                        onClick={() => void handleOpenProviderApiKeyPage(connectionProvider)}
+                      >
+                        <ExternalLink size={13} />
+                        {t("connections.apiKey.get")}
+                      </button>
+                    )}
+                  </div>
                   <input
                     id="connection-api-key"
                     type="password"
@@ -1500,9 +1720,23 @@ async function handleToggleConnection(connection: AIConnection) {
                   />
 
                   {editingConnectionId && connectionHasApiKey && (
-                    <p className="memory-success">
-                      {t("connections.apiKey.saved")}
-                    </p>
+                    <div className="connection-key-status-row">
+                      <p className="memory-success">
+                        {t("connections.apiKey.saved")}
+                      </p>
+                      <button
+                        type="button"
+                        className="connection-danger-inline"
+                        onClick={() => void handleDeleteSavedApiKey()}
+                      >
+                        <Trash2 size={13} />
+                        {t("connections.apiKey.delete")}
+                      </button>
+                    </div>
+                  )}
+
+                  {connectionStatusMessage && (
+                    <p className="memory-success">{connectionStatusMessage}</p>
                   )}
 
                   {connectionError && (
@@ -1513,6 +1747,7 @@ async function handleToggleConnection(connection: AIConnection) {
                     <button
                       className="memory-cancel-button"
                       onClick={closeConnectionForm}
+                      disabled={savingConnection}
                     >
                       {t("common.cancel")}
                     </button>
@@ -1520,6 +1755,7 @@ async function handleToggleConnection(connection: AIConnection) {
                     <button
                       className="memory-save-button"
                       onClick={handleSaveConnection}
+                      disabled={savingConnection}
                     >
                       <Save size={15} />
                       {editingConnectionId
@@ -1528,6 +1764,10 @@ async function handleToggleConnection(connection: AIConnection) {
                     </button>
                   </div>
                 </div>
+              )}
+
+              {connectionStatusMessage && !connectionFormOpen && (
+                <p className="memory-success">{connectionStatusMessage}</p>
               )}
 
               {connectionError && !connectionFormOpen && (
@@ -1574,31 +1814,9 @@ async function handleToggleConnection(connection: AIConnection) {
                           <span>{t("connections.url.label")} {connection.base_url}</span>
                         )}
                         <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 7,
-                            marginTop: 8,
-                            padding: "5px 10px",
-                            borderRadius: 20,
-                            fontSize: 11,
-                            fontWeight: 700,
-                            letterSpacing: "0.6px",
-                            color: connection.is_active === 1 ? "#4ade80" : "#a1a1aa",
-                            background: connection.is_active === 1
-                              ? "rgba(74, 222, 128, 0.12)"
-                              : "rgba(161, 161, 170, 0.12)",
-                            border: `1px solid ${connection.is_active === 1 ? "rgba(74, 222, 128, 0.3)" : "rgba(161, 161, 170, 0.25)"}`,
-                          }}
+                          className={`connection-status-badge ${connection.is_active === 1 ? "is-active" : ""}`}
                         >
-                          <span
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: "50%",
-                              background: connection.is_active === 1 ? "#4ade80" : "#a1a1aa",
-                            }}
-                          />
+                          <span className="connection-status-dot" />
                           {connection.is_active === 1 ? t("connections.active") : t("connections.inactive")}
                         </span>
                       </div>
@@ -1606,23 +1824,22 @@ async function handleToggleConnection(connection: AIConnection) {
                       <div className="memory-item-actions">
                         <button
                           type="button"
+                          className="connection-helper-button"
+                          onClick={() => void handleTestConnection(connection)}
+                          disabled={testingConnectionId === connection.id}
+                          aria-label={t("connections.test")}
+                          title={t("connections.test")}
+                        >
+                          <Activity size={14} />
+                          {testingConnectionId === connection.id ? t("connections.testing") : t("connections.test")}
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`connection-toggle-button ${connection.is_active === 1 ? "is-active" : ""}`}
                           onClick={() => handleToggleConnection(connection)}
                           aria-label={connection.is_active === 1 ? t("connections.disable.label") : t("connections.enable.labelActive")}
                           title={connection.is_active === 1 ? t("connections.disable.label") : t("connections.enable.labelActive")}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: 7,
-                            padding: "8px 12px",
-                            borderRadius: 8,
-                            border: `1px solid ${connection.is_active === 1 ? "#854d0e" : "#166534"}`,
-                            background: connection.is_active === 1 ? "rgba(234, 179, 8, 0.12)" : "rgba(34, 197, 94, 0.12)",
-                            color: connection.is_active === 1 ? "#facc15" : "#4ade80",
-                            cursor: "pointer",
-                            fontSize: 12,
-                            fontWeight: 700,
-                          }}
                         >
                           <Power size={15} />
                           {connection.is_active === 1 ? t("connections.disable") : t("connections.enable")}
@@ -1762,6 +1979,77 @@ async function handleToggleConnection(connection: AIConnection) {
                     <p role="status">{settingsSuccess}</p>
                   )}
                 </div>
+                <div className="settings-backup-section">
+                  <h3>{t("settings.backup.title")}</h3>
+                  <p>{t("settings.backup.description")}</p>
+
+                  <div className="settings-field">
+                    <label htmlFor="backup-passphrase">
+                      {t("settings.backup.passphrase")}
+                    </label>
+                    <input
+                      id="backup-passphrase"
+                      type="password"
+                      value={backupPassphrase}
+                      onChange={(event) => setBackupPassphrase(event.target.value)}
+                      placeholder={t("settings.backup.passphrase.placeholder")}
+                      autoComplete="new-password"
+                    />
+                  </div>
+
+                  <div className="settings-field">
+                    <label htmlFor="backup-restore-mode">
+                      {t("settings.backup.mode")}
+                    </label>
+                    <select
+                      id="backup-restore-mode"
+                      value={backupRestoreMode}
+                      onChange={(event) =>
+                        setBackupRestoreMode(event.target.value as "merge" | "replace")
+                      }
+                    >
+                      <option value="merge">{t("settings.backup.mode.merge")}</option>
+                      <option value="replace">{t("settings.backup.mode.replace")}</option>
+                    </select>
+                  </div>
+
+                  <div className="settings-backup-actions">
+                    <button
+                      type="button"
+                      className="settings-backup-button primary"
+                      disabled={backupBusy !== null}
+                      onClick={() => void handleExportBackup()}
+                    >
+                      <Download size={15} />
+                      {backupBusy === "export"
+                        ? t("settings.backup.exporting")
+                        : t("settings.backup.export")}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="settings-backup-button"
+                      disabled={backupBusy !== null}
+                      onClick={() => void handleRestoreBackup()}
+                    >
+                      <Upload size={15} />
+                      {backupBusy === "restore"
+                        ? t("settings.backup.restoring")
+                        : t("settings.backup.restore")}
+                    </button>
+                  </div>
+
+                  {backupMessage && (
+                    <p className="memory-success" role="status">{backupMessage}</p>
+                  )}
+
+                  {backupError && (
+                    <div className="playground-error" role="alert">
+                      {backupError}
+                    </div>
+                  )}
+                </div>
+
                 {languageError && (
                   <div className="playground-error" role="alert">
                     {languageError}
@@ -1773,8 +2061,8 @@ async function handleToggleConnection(connection: AIConnection) {
         </div>
 
         <footer>
-          AI NEXUS <span>{"\u00B7"}</span> OPEN SOURCE PROJECT
-          <span>{"\u00B7"}</span> CONNECT KNOWLEDGE. EMPOWER EVERY AI.
+          AI NEXUS <span>{"\u00B7"}</span> {t("footer.openSource")}
+          <span>{"\u00B7"}</span> {t("footer.tagline")}
         </footer>
       </section>
     </main>

@@ -1,3 +1,6 @@
+import { invoke } from "@tauri-apps/api/core";
+import { validateProviderBaseUrl } from "./providers";
+
 export type AIMessageRole = "system" | "user" | "assistant";
 
 export interface AIMessage {
@@ -6,8 +9,9 @@ export interface AIMessage {
 }
 
 export interface AIRequest {
+  connectionId: string;
+  provider: string;
   baseUrl: string;
-  apiKey: string;
   model: string;
   prompt?: string;
   messages?: AIMessage[];
@@ -22,19 +26,10 @@ export interface AIResponse {
 export async function sendAIRequest(
   request: AIRequest
 ): Promise<AIResponse> {
-  let parsedUrl: URL;
-
-try {
-  parsedUrl = new URL(request.baseUrl.trim());
-} catch {
-  throw new Error("AI provider URL is invalid.");
-}
-
-if (!["https:", "http:"].includes(parsedUrl.protocol)) {
-  throw new Error("AI provider URL must use HTTP or HTTPS.");
-}
-
-const baseUrl = parsedUrl.toString().replace(/\/+$/, "");
+  const urlError = validateProviderBaseUrl(request.baseUrl);
+  if (urlError) {
+    throw new Error(urlError);
+  }
 
   const conversationMessages: AIMessage[] = request.messages
     ? [...request.messages]
@@ -46,35 +41,33 @@ const baseUrl = parsedUrl.toString().replace(/\/+$/, "");
     throw new Error("AI request requires a prompt or conversation messages.");
   }
 
-  const messages: AIMessage[] = [
-    ...(request.systemPrompt
-      ? [{ role: "system" as const, content: request.systemPrompt }]
-      : []),
-    ...conversationMessages,
-  ];
-
-  const response = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${request.apiKey}`,
+  return invoke<AIResponse>("send_ai_request", {
+    payload: {
+      connectionId: request.connectionId,
+      provider: request.provider,
+      baseUrl: request.baseUrl.trim(),
+      model: request.model.trim(),
+      messages: conversationMessages,
+      systemPrompt: request.systemPrompt,
     },
-    body: JSON.stringify({
-      model: request.model,
-      messages,
-      temperature: 0.7,
-    }),
   });
+}
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`AI API Error (${response.status}): ${errorText}`);
+export async function testAIConnection(params: {
+  connectionId: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+}): Promise<AIResponse> {
+  const urlError = validateProviderBaseUrl(params.baseUrl);
+  if (urlError) {
+    throw new Error(urlError);
   }
 
-  const data = await response.json();
-
-  return {
-    content: data.choices?.[0]?.message?.content ?? "",
-    model: data.model ?? request.model,
-  };
+  return invoke<AIResponse>("test_ai_connection", {
+    connectionId: params.connectionId,
+    provider: params.provider,
+    baseUrl: params.baseUrl.trim(),
+    model: params.model.trim(),
+  });
 }

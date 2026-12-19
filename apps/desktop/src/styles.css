@@ -2324,3 +2324,168 @@ footer{border-top:1px solid #202a3e;padding:17px 42px;color:#62718a;font-size:8p
   display: block;
   line-height: 1.5;
 }
+
+
+/* ===== SECURITY & CONNECTION UI ENHANCEMENTS ===== */
+
+.module-card-button {
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  border: 0;
+  width: 100%;
+}
+
+.knowledge-title-icon {
+  display: inline;
+  margin-right: 7px;
+  vertical-align: middle;
+}
+
+.connection-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #a1a1aa;
+  background: rgba(161, 161, 170, 0.12);
+  border: 1px solid rgba(161, 161, 170, 0.25);
+}
+
+.connection-status-badge.is-active {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.12);
+  border-color: rgba(74, 222, 128, 0.3);
+}
+
+.connection-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a1a1aa;
+}
+
+.connection-status-badge.is-active .connection-status-dot {
+  background: #4ade80;
+}
+
+.connection-toggle-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #166534;
+  background: rgba(34, 197, 94, 0.12);
+  color: #4ade80;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.connection-toggle-button.is-active {
+  border-color: #854d0e;
+  background: rgba(234, 179, 8, 0.12);
+  color: #facc15;
+}
+
+.connection-api-key-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.connection-helper-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #2b3957;
+  background: #141d31;
+  color: #c8d7f5;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.connection-helper-button:hover {
+  border-color: #466094;
+}
+
+.connection-helper-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.connection-key-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.connection-danger-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fca5a5;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+
+/* ===== BACKUP & RESTORE SETTINGS ===== */
+
+.settings-backup-section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid #202a3e;
+}
+
+.settings-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.settings-backup-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  border: 1px solid #2b3957;
+  background: #141d31;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-backup-button.primary {
+  border-color: #2563eb;
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.settings-backup-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
