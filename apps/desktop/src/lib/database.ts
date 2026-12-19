@@ -1,4 +1,5 @@
 import Database from "@tauri-apps/plugin-sql";
+import type { AppSettingEntry, BackupData } from "./backup";
 
 let database: Database | null = null;
 
@@ -63,6 +64,7 @@ export async function initDatabase(): Promise<Database> {
   if (database) return database;
 
   database = await Database.load("sqlite:ai_nexus.db");
+  await database.execute("PRAGMA foreign_keys = ON");
 
   await database.execute(`
     CREATE TABLE IF NOT EXISTS shared_memory (
@@ -137,7 +139,46 @@ export async function initDatabase(): Promise<Database> {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `);
+  await database.execute("PRAGMA user_version = 1");
+
   return database;
+}
+
+function parseTransferPackageSafe(raw: string): TransferPackage {
+  try {
+    const parsed = JSON.parse(raw) as Partial<TransferPackage>;
+    return {
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      objective: typeof parsed.objective === "string" ? parsed.objective : "",
+      context: typeof parsed.context === "string" ? parsed.context : "",
+      instructions:
+        typeof parsed.instructions === "string" ? parsed.instructions : "",
+      constraints:
+        typeof parsed.constraints === "string" ? parsed.constraints : "",
+      progress: typeof parsed.progress === "string" ? parsed.progress : "",
+      next_action:
+        typeof parsed.next_action === "string" ? parsed.next_action : "",
+      custom_ai_name:
+        typeof parsed.custom_ai_name === "string"
+          ? parsed.custom_ai_name
+          : undefined,
+      custom_ai_url:
+        typeof parsed.custom_ai_url === "string"
+          ? parsed.custom_ai_url
+          : undefined,
+    };
+  } catch (error) {
+    console.warn("Corrupted transfer package JSON recovered with empty defaults:", error);
+    return {
+      title: "",
+      objective: "",
+      context: "",
+      instructions: "",
+      constraints: "",
+      progress: "",
+      next_action: "",
+    };
+  }
 }
 
 // SHARED MEMORY
@@ -441,7 +482,7 @@ export async function getTransfers(): Promise<AITransfer[]> {
 
   return result.map((item) => ({
     ...item,
-    package_data: JSON.parse(item.package_data) as TransferPackage,
+    package_data: parseTransferPackageSafe(item.package_data),
   }));
 }
 
@@ -457,7 +498,7 @@ export async function getTransferById(id: string): Promise<AITransfer | null> {
 
   return {
     ...result[0],
-    package_data: JSON.parse(result[0].package_data) as TransferPackage,
+    package_data: parseTransferPackageSafe(result[0].package_data),
   };
 }
 
@@ -519,4 +560,157 @@ export async function deleteTransfer(id: string): Promise<void> {
     "DELETE FROM ai_transfers WHERE id = $1",
     [id]
   );
+}
+
+
+// BACKUP & RESTORE
+
+export async function exportDatabaseData(): Promise<BackupData> {
+  const db = await initDatabase();
+
+  const [
+    shared_memory,
+    knowledge_items,
+    ai_connections,
+    app_settings,
+    projects,
+    project_contexts,
+    rawTransfers,
+  ] = await Promise.all([
+    db.select<MemoryItem[]>("SELECT * FROM shared_memory"),
+    db.select<KnowledgeItem[]>("SELECT * FROM knowledge_items"),
+    db.select<AIConnection[]>("SELECT * FROM ai_connections"),
+    db.select<AppSettingEntry[]>("SELECT * FROM app_settings"),
+    db.select<Project[]>("SELECT * FROM projects"),
+    db.select<ProjectContext[]>("SELECT * FROM project_contexts"),
+    db.select<{
+      id: string;
+      title: string;
+      source_ai: string;
+      destination_ai: string;
+      package_data: string;
+      status: TransferStatus;
+      transfer_method: string;
+      created_at: string;
+      updated_at: string;
+    }[]>("SELECT * FROM ai_transfers"),
+  ]);
+
+  return {
+    shared_memory,
+    knowledge_items,
+    ai_connections,
+    app_settings,
+    projects,
+    project_contexts,
+    ai_transfers: rawTransfers.map((item) => ({
+      ...item,
+      package_data: parseTransferPackageSafe(item.package_data),
+    })),
+  };
+}
+
+export async function importDatabaseData(
+  data: BackupData,
+  mode: "merge" | "replace"
+): Promise<void> {
+  const db = await initDatabase();
+
+  if (mode === "replace") {
+    await db.execute("DELETE FROM project_contexts");
+    await db.execute("DELETE FROM projects");
+    await db.execute("DELETE FROM shared_memory");
+    await db.execute("DELETE FROM knowledge_items");
+    await db.execute("DELETE FROM ai_connections");
+    await db.execute("DELETE FROM ai_transfers");
+  }
+
+  for (const item of data.shared_memory) {
+    await db.execute(
+      `INSERT OR REPLACE INTO shared_memory (id, title, content, created_at, updated_at)
+       VALUES ($1, $2, $3, COALESCE($4, CURRENT_TIMESTAMP), COALESCE($5, CURRENT_TIMESTAMP))`,
+      [item.id, item.title, item.content, item.created_at ?? null, item.updated_at ?? null]
+    );
+  }
+
+  for (const item of data.knowledge_items) {
+    await db.execute(
+      `INSERT OR REPLACE INTO knowledge_items (id, title, content, source, created_at)
+       VALUES ($1, $2, $3, $4, COALESCE($5, CURRENT_TIMESTAMP))`,
+      [item.id, item.title, item.content, item.source ?? null, item.created_at ?? null]
+    );
+  }
+
+  for (const item of data.ai_connections) {
+    await db.execute(
+      `INSERT OR REPLACE INTO ai_connections (id, provider, display_name, base_url, model, is_active, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, CURRENT_TIMESTAMP))`,
+      [
+        item.id,
+        item.provider,
+        item.display_name,
+        item.base_url ?? null,
+        item.model ?? null,
+        item.is_active ? 1 : 0,
+        item.created_at ?? null,
+      ]
+    );
+  }
+
+  for (const item of data.projects) {
+    await db.execute(
+      `INSERT OR REPLACE INTO projects (id, name, description, status, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, COALESCE($5, CURRENT_TIMESTAMP), COALESCE($6, CURRENT_TIMESTAMP))`,
+      [
+        item.id,
+        item.name,
+        item.description ?? "",
+        item.status || "active",
+        item.created_at ?? null,
+        item.updated_at ?? null,
+      ]
+    );
+  }
+
+  for (const item of data.project_contexts) {
+    await db.execute(
+      `INSERT OR REPLACE INTO project_contexts (project_id, objective, background, instructions, updated_at)
+       VALUES ($1, $2, $3, $4, COALESCE($5, CURRENT_TIMESTAMP))`,
+      [
+        item.project_id,
+        item.objective ?? "",
+        item.background ?? "",
+        item.instructions ?? "",
+        item.updated_at ?? null,
+      ]
+    );
+  }
+
+  for (const item of data.ai_transfers) {
+    await db.execute(
+      `INSERT OR REPLACE INTO ai_transfers (id, title, source_ai, destination_ai, package_data, status, transfer_method, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, CURRENT_TIMESTAMP), COALESCE($9, CURRENT_TIMESTAMP))`,
+      [
+        item.id,
+        item.title ?? "",
+        item.source_ai ?? "",
+        item.destination_ai ?? "",
+        JSON.stringify(item.package_data ?? {}),
+        item.status || "draft",
+        item.transfer_method ?? "",
+        item.created_at ?? null,
+        item.updated_at ?? null,
+      ]
+    );
+  }
+
+  for (const item of data.app_settings) {
+    if (typeof item.key === "string" && typeof item.value === "string") {
+      await db.execute(
+        `INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+         VALUES ($1, $2, COALESCE($3, CURRENT_TIMESTAMP))`,
+        [item.key, item.value, item.updated_at ?? null]
+      );
+    }
+  }
 }

@@ -418,24 +418,36 @@ const url =
     : destinationURLs[destinationAI];
 
   if (!url) {
-  setError(
-    destinationAI === "Other"
-      ? "Masukkan URL AI Custom terlebih dahulu."
-      : "AI tujuan tidak memiliki URL."
-  );
-  return;
-}
+    setError(
+      destinationAI === "Other"
+        ? language === "id"
+          ? "Masukkan URL AI kustom terlebih dahulu."
+          : "Please enter a custom AI URL first."
+        : language === "id"
+          ? "AI tujuan tidak memiliki URL."
+          : "Destination AI does not have a URL."
+    );
+    return;
+  }
 
-if (destinationAI === "Other" && !/^https?:\/\//i.test(url)) {
-  setError("URL harus diawali http:// atau https://");
-  return;
-}
+  if (destinationAI === "Other" && !/^https?:\/\//i.test(url)) {
+    setError(
+      language === "id"
+        ? "URL harus diawali http:// atau https://"
+        : "URL must start with http:// or https://"
+    );
+    return;
+  }
 
   try {
     await openUrl(url);
   } catch (err) {
     console.error("Failed to open destination AI:", err);
-    setError("Gagal membuka AI tujuan.");
+    setError(
+      language === "id"
+        ? "Gagal membuka AI tujuan."
+        : "Failed to open destination AI."
+    );
   }
 }
 
@@ -587,16 +599,16 @@ if (destinationAI === "Other" && !/^https?:\/\//i.test(url)) {
           {destinationAI === "Other" && (
   <div className="ai-bridge-form">
     <label className="ai-bridge-field">
-      <span>Custom AI Name</span>
+      <span>{language === "id" ? "Nama AI Kustom" : "Custom AI Name"}</span>
       <input
         value={customAIName}
         onChange={(e) => setCustomAIName(e.target.value)}
-        placeholder="Contoh: DeepSeek, Grok, Qwen..."
+        placeholder={language === "id" ? "Contoh: DeepSeek, Grok, Qwen..." : "e.g. DeepSeek, Grok, Qwen..."}
       />
     </label>
 
     <label className="ai-bridge-field">
-      <span>Custom AI URL</span>
+      <span>{language === "id" ? "URL AI Kustom" : "Custom AI URL"}</span>
       <input
         type="url"
         value={customAIUrl}
@@ -610,9 +622,9 @@ if (destinationAI === "Other" && !/^https?:\/\//i.test(url)) {
           <div className="ai-bridge-form">
             <div className="ai-bridge-project-loader">
               <label className="ai-bridge-field">
-                <span>{language === "id" ? "Sumber Context Project" : "Project Context Source"}</span>
+                <span>{language === "id" ? "Sumber Konteks Proyek" : "Project Context Source"}</span>
                 <select value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
-                  <option value="">{language === "id" ? "Pilih Project..." : "Select Project..."}</option>
+                  <option value="">{language === "id" ? "Pilih Proyek..." : "Select Project..."}</option>
                   {projects.map((project) => (
                     <option key={project.id} value={project.id}>{project.name}</option>
                   ))}
@@ -620,7 +632,7 @@ if (destinationAI === "Other" && !/^https?:\/\//i.test(url)) {
               </label>
               <button className="ai-bridge-secondary-button" type="button" onClick={handleLoadProjectContext} disabled={!selectedProjectId || isLoadingProjectContext}>
                 {isLoadingProjectContext ? <Loader2 size={15} className="ai-bridge-spinner" /> : <FileText size={15} />}
-                {isLoadingProjectContext ? (language === "id" ? "Memuat Context..." : "Loading Context...") : (language === "id" ? "Load Context Project" : "Load Project Context")}
+                {isLoadingProjectContext ? (language === "id" ? "Memuat Konteks..." : "Loading Context...") : (language === "id" ? "Muat Konteks Proyek" : "Load Project Context")}
               </button>
             </div><label className="ai-bridge-field">
               <span>{t.titleLabel}</span>
@@ -731,7 +743,7 @@ if (destinationAI === "Other" && !/^https?:\/\//i.test(url)) {
     onClick={handleOpenDestination}
   >
     <ArrowLeftRight size={14} />
-    Open Destination AI
+    {language === "id" ? "Buka AI Tujuan" : "Open Destination AI"}
   </button>
 
   <button

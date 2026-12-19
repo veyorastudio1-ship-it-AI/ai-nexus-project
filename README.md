@@ -104,7 +104,7 @@ https://v2.tauri.app/start/prerequisites/
 Clone the repository:
 
 ```powershell
-git clone https://github.com/YOUR-USERNAME/ai-nexus.git
+git clone https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project.git
 cd ai-nexus/apps/desktop
 npm install
 npm run tauri dev
