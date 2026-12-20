@@ -23,11 +23,21 @@ import {
   Activity,
   Download,
   Upload,
+  Copy,
+  Check,
 } from "lucide-react";
 
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { isEncryptedBackupContent, parseBackup, serializeBackup } from "./lib/backup";
+import {
+  createDefaultMcpAllowlist,
+  getMcpAllowlist,
+  getMcpConfigPaths,
+  saveMcpAllowlist,
+  type McpAllowlist,
+  type McpConfigPaths,
+} from "./lib/mcp";
 import {
   initDatabase,
   getAppSetting,
@@ -140,6 +150,63 @@ export default function App() {
   const [backupBusy, setBackupBusy] = useState<"export" | "restore" | null>(null);
   const [backupMessage, setBackupMessage] = useState("");
   const [backupError, setBackupError] = useState("");
+  const [mcpAllowlist, setMcpAllowlist] = useState<McpAllowlist>(createDefaultMcpAllowlist);
+  const [mcpPaths, setMcpPaths] = useState<McpConfigPaths | null>(null);
+  const [mcpSaving, setMcpSaving] = useState(false);
+  const [mcpMessage, setMcpMessage] = useState("");
+  const [mcpError, setMcpError] = useState("");
+  const [mcpCopied, setMcpCopied] = useState(false);
+
+  async function handleSaveMcpPermissions() {
+    setMcpSaving(true);
+    setMcpMessage("");
+    setMcpError("");
+    try {
+      const saved = await saveMcpAllowlist(mcpAllowlist);
+      setMcpAllowlist(saved);
+      setMcpMessage(t("settings.mcp.saved"));
+    } catch (error) {
+      console.error("Failed to save MCP allowlist:", error);
+      setMcpError(t("settings.mcp.saveError"));
+    } finally {
+      setMcpSaving(false);
+    }
+  }
+
+  function toggleMcpProject(projectId: string) {
+    setMcpAllowlist((current) => {
+      const exists = current.allowedProjectIds.includes(projectId);
+      return {
+        ...current,
+        allowedProjectIds: exists
+          ? current.allowedProjectIds.filter((id) => id !== projectId)
+          : [...current.allowedProjectIds, projectId],
+      };
+    });
+  }
+
+  const mcpClientConfigSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        "ai-nexus": {
+          command: "node",
+          args: ["<REPO_PATH>\\packages\\nexus-mcp\\src\\index.ts"],
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  async function handleCopyMcpConfig() {
+    try {
+      await navigator.clipboard.writeText(mcpClientConfigSnippet);
+      setMcpCopied(true);
+      setTimeout(() => setMcpCopied(false), 2000);
+    } catch {
+      // Ignore clipboard restrictions
+    }
+  }
 
   async function handleExportBackup() {
     setBackupError("");
@@ -314,12 +381,14 @@ export default function App() {
             : "50";
         const initialLanguage: Language = savedLanguage === "id" ? "id" : "en";
 
-        const [memoryData, knowledgeData, connectionData, projectData] =
+        const [memoryData, knowledgeData, connectionData, projectData, allowlistData, pathsData] =
           await Promise.all([
             getMemories(),
             getKnowledgeItems(),
             getAIConnections(),
             getProjects(),
+            getMcpAllowlist().catch(() => createDefaultMcpAllowlist()),
+            getMcpConfigPaths().catch(() => null),
           ]);
 
         if (mounted) {
@@ -329,6 +398,8 @@ export default function App() {
           setKnowledgeItems(knowledgeData);
           setAIConnections(connectionData);
           setProjects(projectData);
+          setMcpAllowlist(allowlistData);
+          setMcpPaths(pathsData);
           setDatabaseStatus("ready");
         }
       } catch (error) {
@@ -2048,6 +2119,98 @@ async function handleToggleConnection(connection: AIConnection) {
                       {backupError}
                     </div>
                   )}
+                </div>
+
+                <div className="settings-mcp-section">
+                  <h3>{t("settings.mcp.title")}</h3>
+                  <p>{t("settings.mcp.description")}</p>
+
+                  <div className="settings-mcp-toggles">
+                    <label className="settings-mcp-check">
+                      <input
+                        type="checkbox"
+                        checked={mcpAllowlist.allowSharedMemory}
+                        onChange={(event) =>
+                          setMcpAllowlist((current) => ({
+                            ...current,
+                            allowSharedMemory: event.target.checked,
+                          }))
+                        }
+                      />
+                      {t("settings.mcp.allowMemory")}
+                    </label>
+                    <label className="settings-mcp-check">
+                      <input
+                        type="checkbox"
+                        checked={mcpAllowlist.allowKnowledgeLibrary}
+                        onChange={(event) =>
+                          setMcpAllowlist((current) => ({
+                            ...current,
+                            allowKnowledgeLibrary: event.target.checked,
+                          }))
+                        }
+                      />
+                      {t("settings.mcp.allowKnowledge")}
+                    </label>
+                  </div>
+
+                  <div className="settings-mcp-projects">
+                    <strong>{t("settings.mcp.allowedProjects")}</strong>
+                    <div className="settings-mcp-project-list">
+                      {projects.length === 0 ? (
+                        <small>{t("settings.mcp.noProjects")}</small>
+                      ) : (
+                        projects.map((project) => (
+                          <label className="settings-mcp-check" key={project.id}>
+                            <input
+                              type="checkbox"
+                              checked={mcpAllowlist.allowedProjectIds.includes(project.id)}
+                              onChange={() => toggleMcpProject(project.id)}
+                            />
+                            {project.name}
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="settings-backup-actions">
+                    <button
+                      type="button"
+                      className="settings-backup-button primary"
+                      disabled={mcpSaving}
+                      onClick={() => void handleSaveMcpPermissions()}
+                    >
+                      <Save size={15} />
+                      {mcpSaving ? t("settings.mcp.saving") : t("settings.mcp.save")}
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-backup-button"
+                      onClick={() => void handleCopyMcpConfig()}
+                    >
+                      {mcpCopied ? <Check size={15} /> : <Copy size={15} />}
+                      {mcpCopied ? t("settings.mcp.copiedConfig") : t("settings.mcp.copyConfig")}
+                    </button>
+                  </div>
+
+                  {mcpMessage && (
+                    <p className="memory-success" role="status">{mcpMessage}</p>
+                  )}
+
+                  {mcpError && (
+                    <div className="playground-error" role="alert">{mcpError}</div>
+                  )}
+
+                  {mcpPaths && (
+                    <div className="settings-mcp-meta">
+                      <strong>{t("settings.mcp.allowlistPath")}</strong>{" "}
+                      <span>{mcpPaths.allowlistPath}</span>
+                    </div>
+                  )}
+
+                  <pre className="settings-mcp-config">{mcpClientConfigSnippet}</pre>
+                  <p>{t("settings.mcp.note")}</p>
                 </div>
 
                 {languageError && (

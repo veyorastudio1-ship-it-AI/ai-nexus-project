@@ -4,8 +4,11 @@ use keyring::{Entry, Error as KeyringError};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
 use std::time::Duration;
-use tauri::command;
+use tauri::{command, AppHandle, Manager};
 use url::Url;
 
 const SERVICE_NAME: &str = "ai-nexus-api-keys";
@@ -466,6 +469,107 @@ async fn test_ai_connection(
     .await
 }
 
+
+const MCP_ALLOWLIST_FILENAME: &str = "mcp-allowlist.json";
+const DB_FILENAME: &str = "ai_nexus.db";
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct McpAllowlist {
+    version: u32,
+    allow_shared_memory: bool,
+    allow_knowledge_library: bool,
+    allowed_project_ids: Vec<String>,
+}
+
+impl Default for McpAllowlist {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            allow_shared_memory: false,
+            allow_knowledge_library: false,
+            allowed_project_ids: Vec::new(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpConfigPaths {
+    config_dir: String,
+    db_path: String,
+    allowlist_path: String,
+}
+
+fn resolve_mcp_config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("Failed to resolve app config directory: {e}"))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create app config directory: {e}"))?;
+    Ok(dir)
+}
+
+#[command]
+fn get_mcp_config_paths(app: AppHandle) -> Result<McpConfigPaths, String> {
+    let dir = resolve_mcp_config_dir(&app)?;
+    Ok(McpConfigPaths {
+        config_dir: dir.to_string_lossy().to_string(),
+        db_path: dir.join(DB_FILENAME).to_string_lossy().to_string(),
+        allowlist_path: dir
+            .join(MCP_ALLOWLIST_FILENAME)
+            .to_string_lossy()
+            .to_string(),
+    })
+}
+
+#[command]
+fn get_mcp_allowlist(app: AppHandle) -> Result<McpAllowlist, String> {
+    let dir = resolve_mcp_config_dir(&app)?;
+    let path = dir.join(MCP_ALLOWLIST_FILENAME);
+    if !path.exists() {
+        return Ok(McpAllowlist::default());
+    }
+
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read MCP allowlist: {e}"))?;
+    let parsed: McpAllowlist = match serde_json::from_str(&raw) {
+        Ok(value) => value,
+        Err(_) => return Ok(McpAllowlist::default()),
+    };
+    Ok(sanitize_mcp_allowlist(parsed))
+}
+
+fn sanitize_mcp_allowlist(input: McpAllowlist) -> McpAllowlist {
+    let mut seen = HashSet::new();
+    let mut cleaned = Vec::new();
+    for id in input.allowed_project_ids {
+        let trimmed = id.trim().to_string();
+        if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+            cleaned.push(trimmed);
+        }
+    }
+    McpAllowlist {
+        version: 1,
+        allow_shared_memory: input.allow_shared_memory,
+        allow_knowledge_library: input.allow_knowledge_library,
+        allowed_project_ids: cleaned,
+    }
+}
+
+#[command]
+fn save_mcp_allowlist(app: AppHandle, allowlist: McpAllowlist) -> Result<McpAllowlist, String> {
+    let dir = resolve_mcp_config_dir(&app)?;
+    let path = dir.join(MCP_ALLOWLIST_FILENAME);
+    let sanitized = sanitize_mcp_allowlist(allowlist);
+    let serialized = serde_json::to_string_pretty(&sanitized)
+        .map_err(|e| format!("Failed to serialize MCP allowlist: {e}"))?;
+    fs::write(&path, serialized)
+        .map_err(|e| format!("Failed to save MCP allowlist: {e}"))?;
+    Ok(sanitized)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -477,7 +581,10 @@ fn main() {
             delete_api_key,
             has_api_key,
             send_ai_request,
-            test_ai_connection
+            test_ai_connection,
+            get_mcp_config_paths,
+            get_mcp_allowlist,
+            save_mcp_allowlist
         ])
         .run(tauri::generate_context!())
         .expect("error while running AI Nexus");

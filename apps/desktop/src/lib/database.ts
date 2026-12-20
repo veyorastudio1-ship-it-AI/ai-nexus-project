@@ -65,6 +65,12 @@ export async function initDatabase(): Promise<Database> {
 
   database = await Database.load("sqlite:ai_nexus.db");
   await database.execute("PRAGMA foreign_keys = ON");
+  try {
+    await database.select("PRAGMA journal_mode = WAL");
+    await database.select("PRAGMA busy_timeout = 5000");
+  } catch (pragmaError) {
+    console.warn("Failed to enable SQLite WAL mode / busy_timeout:", pragmaError);
+  }
 
   await database.execute(`
     CREATE TABLE IF NOT EXISTS shared_memory (

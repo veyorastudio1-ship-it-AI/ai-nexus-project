@@ -1,0 +1,17 @@
+{
+  "name": "nexus-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only STDIO MCP server for AI Nexus local SQLite knowledge & context",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "bin": {
+    "nexus-mcp": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "test": "node scripts/test-mcp.ts"
+  }
+}

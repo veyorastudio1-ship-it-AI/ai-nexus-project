@@ -224,6 +224,20 @@ const en = {
   "playground.error.connectionNotFound": "AI connection not found.",
   "playground.error.connectionInactive": "This AI connection is not active.",
   "playground.error.sendFailed": "Failed to send message to AI.",
+  "settings.mcp.title": "MCP Access (Read-Only)",
+  "settings.mcp.description": "Control which local data external AI clients (Claude Desktop, Cursor, etc.) may read via the local STDIO nexus-mcp server. Access is denied by default and API keys are never exposed.",
+  "settings.mcp.allowMemory": "Allow reading Shared Memory",
+  "settings.mcp.allowKnowledge": "Allow reading Knowledge Library",
+  "settings.mcp.allowedProjects": "Allowed Projects",
+  "settings.mcp.noProjects": "No projects available yet.",
+  "settings.mcp.save": "Save MCP Permissions",
+  "settings.mcp.saving": "Saving...",
+  "settings.mcp.saved": "MCP allowlist saved. External clients apply it immediately on the next request.",
+  "settings.mcp.saveError": "Failed to save MCP allowlist.",
+  "settings.mcp.allowlistPath": "Allowlist file:",
+  "settings.mcp.copyConfig": "Copy Client Config",
+  "settings.mcp.copiedConfig": "Config copied",
+  "settings.mcp.note": "Replace <REPO_PATH> with the path to your local ai-nexus repository.",
 } as const;
 
 export default en;

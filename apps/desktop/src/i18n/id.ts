@@ -226,6 +226,20 @@ const id: Record<keyof typeof en, string> = {
   "playground.error.connectionNotFound": "Koneksi AI tidak ditemukan.",
   "playground.error.connectionInactive": "Koneksi AI ini tidak aktif.",
   "playground.error.sendFailed": "Gagal mengirim pesan ke AI.",
+  "settings.mcp.title": "Akses MCP (Hanya Baca)",
+  "settings.mcp.description": "Atur data lokal mana yang boleh dibaca AI client eksternal (Claude Desktop, Cursor, dll.) melalui server STDIO nexus-mcp. Akses ditolak secara default dan API key tidak pernah diekspos.",
+  "settings.mcp.allowMemory": "Izinkan baca Memori Bersama",
+  "settings.mcp.allowKnowledge": "Izinkan baca Pustaka Pengetahuan",
+  "settings.mcp.allowedProjects": "Proyek yang Diizinkan",
+  "settings.mcp.noProjects": "Belum ada proyek yang tersedia.",
+  "settings.mcp.save": "Simpan Izin MCP",
+  "settings.mcp.saving": "Menyimpan...",
+  "settings.mcp.saved": "Izin MCP tersimpan. Perubahan langsung berlaku pada permintaan berikutnya.",
+  "settings.mcp.saveError": "Gagal menyimpan izin MCP.",
+  "settings.mcp.allowlistPath": "File allowlist:",
+  "settings.mcp.copyConfig": "Salin Konfigurasi Client",
+  "settings.mcp.copiedConfig": "Konfigurasi disalin",
+  "settings.mcp.note": "Ganti <REPO_PATH> dengan lokasi folder repositori ai-nexus lokal Anda.",
 };
 
 export default id;

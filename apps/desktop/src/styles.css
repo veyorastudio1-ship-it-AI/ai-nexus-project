@@ -2489,3 +2489,66 @@ footer{border-top:1px solid #202a3e;padding:17px 42px;color:#62718a;font-size:8p
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+
+/* ===== MCP ACCESS SETTINGS ===== */
+
+.settings-mcp-section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid #202a3e;
+}
+
+.settings-mcp-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.settings-mcp-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.settings-mcp-projects {
+  margin-top: 16px;
+}
+
+.settings-mcp-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #202a3e;
+  background: #0f1629;
+}
+
+.settings-mcp-meta {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #0f1629;
+  border: 1px solid #202a3e;
+  font-size: 12px;
+  color: #94a3b8;
+  word-break: break-all;
+}
+
+.settings-mcp-config {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 9px;
+  background: #070b16;
+  border: 1px solid #202a3e;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #cbd5e1;
+  overflow-x: auto;
+}
