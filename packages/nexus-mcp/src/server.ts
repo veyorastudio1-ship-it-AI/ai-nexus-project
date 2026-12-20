@@ -15,7 +15,7 @@ const SUPPORTED_PROTOCOL_VERSIONS = [
 
 const SERVER_INFO = {
   name: "ai-nexus-mcp",
-  version: "0.1.0",
+  version: "0.1.2",
 };
 
 export const MCP_TOOLS = [
