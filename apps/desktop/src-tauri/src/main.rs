@@ -471,23 +471,33 @@ async fn test_ai_connection(
 
 
 const MCP_ALLOWLIST_FILENAME: &str = "mcp-allowlist.json";
+const MCP_AUDIT_LOG_FILENAME: &str = "mcp-audit.log.jsonl";
+const MCP_HTTP_CONFIG_FILENAME: &str = "mcp-http.json";
 const DB_FILENAME: &str = "ai_nexus.db";
+const DEFAULT_MCP_HTTP_PORT: u16 = 39120;
+const MIN_BEARER_TOKEN_LEN: usize = 32;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct McpAllowlist {
     version: u32,
+    #[serde(default)]
     allow_shared_memory: bool,
+    #[serde(default)]
     allow_knowledge_library: bool,
+    #[serde(default)]
+    allow_handoff_write: bool,
+    #[serde(default)]
     allowed_project_ids: Vec<String>,
 }
 
 impl Default for McpAllowlist {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             allow_shared_memory: false,
             allow_knowledge_library: false,
+            allow_handoff_write: false,
             allowed_project_ids: Vec::new(),
         }
     }
@@ -499,6 +509,51 @@ struct McpConfigPaths {
     config_dir: String,
     db_path: String,
     allowlist_path: String,
+    audit_log_path: String,
+    http_config_path: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct McpAuditEntry {
+    timestamp: String,
+    transport: String,
+    client: String,
+    tool: String,
+    outcome: String,
+    #[serde(default)]
+    project_id: Option<String>,
+    summary: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct McpHttpConfig {
+    version: u32,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default = "default_mcp_http_port")]
+    port: u16,
+    #[serde(default)]
+    bearer_token: String,
+    #[serde(default)]
+    allowed_origins: Vec<String>,
+}
+
+fn default_mcp_http_port() -> u16 {
+    DEFAULT_MCP_HTTP_PORT
+}
+
+impl Default for McpHttpConfig {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            enabled: false,
+            port: DEFAULT_MCP_HTTP_PORT,
+            bearer_token: String::new(),
+            allowed_origins: Vec::new(),
+        }
+    }
 }
 
 fn resolve_mcp_config_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -519,6 +574,14 @@ fn get_mcp_config_paths(app: AppHandle) -> Result<McpConfigPaths, String> {
         db_path: dir.join(DB_FILENAME).to_string_lossy().to_string(),
         allowlist_path: dir
             .join(MCP_ALLOWLIST_FILENAME)
+            .to_string_lossy()
+            .to_string(),
+        audit_log_path: dir
+            .join(MCP_AUDIT_LOG_FILENAME)
+            .to_string_lossy()
+            .to_string(),
+        http_config_path: dir
+            .join(MCP_HTTP_CONFIG_FILENAME)
             .to_string_lossy()
             .to_string(),
     })
@@ -551,9 +614,10 @@ fn sanitize_mcp_allowlist(input: McpAllowlist) -> McpAllowlist {
         }
     }
     McpAllowlist {
-        version: 1,
+        version: 2,
         allow_shared_memory: input.allow_shared_memory,
         allow_knowledge_library: input.allow_knowledge_library,
+        allow_handoff_write: input.allow_handoff_write,
         allowed_project_ids: cleaned,
     }
 }
@@ -567,6 +631,103 @@ fn save_mcp_allowlist(app: AppHandle, allowlist: McpAllowlist) -> Result<McpAllo
         .map_err(|e| format!("Failed to serialize MCP allowlist: {e}"))?;
     fs::write(&path, serialized)
         .map_err(|e| format!("Failed to save MCP allowlist: {e}"))?;
+    Ok(sanitized)
+}
+
+#[command]
+fn get_mcp_audit_logs(app: AppHandle, limit: Option<usize>) -> Result<Vec<McpAuditEntry>, String> {
+    let dir = resolve_mcp_config_dir(&app)?;
+    let path = dir.join(MCP_AUDIT_LOG_FILENAME);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read MCP audit log: {e}"))?;
+    let max_items = limit.unwrap_or(100).clamp(1, 200);
+    let mut entries: Vec<McpAuditEntry> = raw
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| serde_json::from_str::<McpAuditEntry>(line).ok())
+        .collect();
+    entries.reverse();
+    entries.truncate(max_items);
+    Ok(entries)
+}
+
+#[command]
+fn clear_mcp_audit_logs(app: AppHandle) -> Result<(), String> {
+    let dir = resolve_mcp_config_dir(&app)?;
+    let path = dir.join(MCP_AUDIT_LOG_FILENAME);
+    if path.exists() {
+        fs::write(&path, "")
+            .map_err(|e| format!("Failed to clear MCP audit log: {e}"))?;
+    }
+    Ok(())
+}
+
+fn sanitize_mcp_http_config(input: McpHttpConfig) -> Result<McpHttpConfig, String> {
+    let port = if (1024..=65535).contains(&input.port) {
+        input.port
+    } else {
+        return Err("Port must be between 1024 and 65535.".to_string());
+    };
+    let bearer_token = input.bearer_token.trim().to_string();
+    if input.enabled && bearer_token.len() < MIN_BEARER_TOKEN_LEN {
+        return Err("Bearer token must be at least 32 characters when HTTP mode is enabled.".to_string());
+    }
+    let mut seen = HashSet::new();
+    let mut allowed_origins = Vec::new();
+    for origin in input.allowed_origins {
+        let trimmed = origin.trim().trim_end_matches('/').to_string();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let valid_scheme = trimmed.starts_with("https://")
+            || trimmed.starts_with("http://localhost")
+            || trimmed.starts_with("http://127.0.0.1");
+        if valid_scheme && seen.insert(trimmed.clone()) {
+            allowed_origins.push(trimmed);
+        }
+    }
+    Ok(McpHttpConfig {
+        version: 1,
+        enabled: input.enabled,
+        port,
+        bearer_token,
+        allowed_origins,
+    })
+}
+
+#[command]
+fn get_mcp_http_config(app: AppHandle) -> Result<McpHttpConfig, String> {
+    let dir = resolve_mcp_config_dir(&app)?;
+    let path = dir.join(MCP_HTTP_CONFIG_FILENAME);
+    if !path.exists() {
+        return Ok(McpHttpConfig::default());
+    }
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read MCP HTTP config: {e}"))?;
+    let parsed: McpHttpConfig = match serde_json::from_str(&raw) {
+        Ok(value) => value,
+        Err(_) => return Ok(McpHttpConfig::default()),
+    };
+    Ok(sanitize_mcp_http_config(parsed).unwrap_or_default())
+}
+
+#[command]
+fn save_mcp_http_config(app: AppHandle, config: McpHttpConfig) -> Result<McpHttpConfig, String> {
+    let dir = resolve_mcp_config_dir(&app)?;
+    let path = dir.join(MCP_HTTP_CONFIG_FILENAME);
+    let sanitized = sanitize_mcp_http_config(config)?;
+    let serialized = serde_json::to_string_pretty(&sanitized)
+        .map_err(|e| format!("Failed to serialize MCP HTTP config: {e}"))?;
+    fs::write(&path, serialized)
+        .map_err(|e| format!("Failed to save MCP HTTP config: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
     Ok(sanitized)
 }
 
@@ -584,7 +745,11 @@ fn main() {
             test_ai_connection,
             get_mcp_config_paths,
             get_mcp_allowlist,
-            save_mcp_allowlist
+            save_mcp_allowlist,
+            get_mcp_audit_logs,
+            clear_mcp_audit_logs,
+            get_mcp_http_config,
+            save_mcp_http_config
         ])
         .run(tauri::generate_context!())
         .expect("error while running AI Nexus");

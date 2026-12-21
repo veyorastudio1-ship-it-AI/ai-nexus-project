@@ -4,11 +4,15 @@ import path from "node:path";
 export const APP_IDENTIFIER = "org.ainexus.desktop";
 export const DB_FILENAME = "ai_nexus.db";
 export const ALLOWLIST_FILENAME = "mcp-allowlist.json";
+export const AUDIT_LOG_FILENAME = "mcp-audit.log.jsonl";
+export const HTTP_CONFIG_FILENAME = "mcp-http.json";
 
 export interface ResolvedNexusPaths {
   configDir: string;
   dbPath: string;
   allowlistPath: string;
+  auditLogPath: string;
+  httpConfigPath: string;
 }
 
 export function getDefaultConfigDir(): string {
@@ -34,6 +38,12 @@ export function resolveNexusPaths(argv: string[] = process.argv.slice(2)): Resol
   let allowlistPath =
     process.env.AI_NEXUS_ALLOWLIST_PATH?.trim() ||
     path.join(configDir, ALLOWLIST_FILENAME);
+  let auditLogPath =
+    process.env.AI_NEXUS_AUDIT_LOG_PATH?.trim() ||
+    path.join(configDir, AUDIT_LOG_FILENAME);
+  let httpConfigPath =
+    process.env.AI_NEXUS_HTTP_CONFIG_PATH?.trim() ||
+    path.join(configDir, HTTP_CONFIG_FILENAME);
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -44,8 +54,14 @@ export function resolveNexusPaths(argv: string[] = process.argv.slice(2)): Resol
     } else if (arg === "--allowlist" && next) {
       allowlistPath = path.resolve(next);
       i += 1;
+    } else if (arg === "--audit-log" && next) {
+      auditLogPath = path.resolve(next);
+      i += 1;
+    } else if (arg === "--http-config" && next) {
+      httpConfigPath = path.resolve(next);
+      i += 1;
     }
   }
 
-  return { configDir, dbPath, allowlistPath };
+  return { configDir, dbPath, allowlistPath, auditLogPath, httpConfigPath };
 }

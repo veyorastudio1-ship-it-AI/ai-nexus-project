@@ -53,6 +53,25 @@ export interface AITransfer {
   created_at: string;
   updated_at: string;
 }
+export type McpHandoffStatus = "pending" | "approved" | "rejected";
+
+export interface McpHandoff {
+  id: string;
+  project_id: string;
+  source_ai: string;
+  destination_ai: string;
+  title: string;
+  objective: string;
+  context: string;
+  instructions: string;
+  constraints: string;
+  progress: string;
+  next_action: string;
+  status: McpHandoffStatus;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
 export interface ProjectContext {
   project_id: string;
   objective: string;
@@ -145,7 +164,26 @@ export async function initDatabase(): Promise<Database> {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `);
-  await database.execute("PRAGMA user_version = 1");
+  await database.execute(`
+    CREATE TABLE IF NOT EXISTS mcp_handoffs (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      source_ai TEXT NOT NULL DEFAULT '',
+      destination_ai TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      objective TEXT NOT NULL DEFAULT '',
+      context TEXT NOT NULL DEFAULT '',
+      instructions TEXT NOT NULL DEFAULT '',
+      constraints TEXT NOT NULL DEFAULT '',
+      progress TEXT NOT NULL DEFAULT '',
+      next_action TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      reviewed_at TEXT
+    )
+  `);
+
+  await database.execute("PRAGMA user_version = 2");
 
   return database;
 }
@@ -719,4 +757,78 @@ export async function importDatabaseData(
       );
     }
   }
+}
+
+
+// MCP HANDOFF QUEUE
+
+export async function getMcpHandoffs(): Promise<McpHandoff[]> {
+  const db = await initDatabase();
+  return db.select<McpHandoff[]>(
+    "SELECT * FROM mcp_handoffs ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 100"
+  );
+}
+
+export async function approveMcpHandoff(
+  id: string,
+  applyToProjectContext: boolean
+): Promise<void> {
+  const db = await initDatabase();
+  const rows = await db.select<McpHandoff[]>(
+    "SELECT * FROM mcp_handoffs WHERE id = $1",
+    [id]
+  );
+  if (rows.length === 0) {
+    throw new Error("MCP handoff not found.");
+  }
+  const handoff = rows[0];
+  if (handoff.status !== "pending") {
+    return;
+  }
+
+  await addTransfer({
+    title: handoff.title,
+    source_ai: handoff.source_ai || "External AI (MCP)",
+    destination_ai: handoff.destination_ai || "Claude Desktop",
+    package_data: {
+      title: handoff.title,
+      objective: handoff.objective,
+      context: handoff.context,
+      instructions: handoff.instructions,
+      constraints: handoff.constraints,
+      progress: handoff.progress,
+      next_action: handoff.next_action,
+    },
+    status: "ready",
+    transfer_method: "MCP Handoff",
+  });
+
+  if (applyToProjectContext) {
+    const backgroundParts = [handoff.context, handoff.constraints ? `Constraints:\n${handoff.constraints}` : "", handoff.progress ? `Progress:\n${handoff.progress}` : ""].filter(Boolean);
+    const instructionParts = [handoff.instructions, handoff.next_action ? `Next Action:\n${handoff.next_action}` : ""].filter(Boolean);
+    await saveProjectContext(
+      handoff.project_id,
+      handoff.objective,
+      backgroundParts.join("\n\n"),
+      instructionParts.join("\n\n")
+    );
+  }
+
+  await db.execute(
+    "UPDATE mcp_handoffs SET status = 'approved', reviewed_at = CURRENT_TIMESTAMP WHERE id = $1",
+    [id]
+  );
+}
+
+export async function rejectMcpHandoff(id: string): Promise<void> {
+  const db = await initDatabase();
+  await db.execute(
+    "UPDATE mcp_handoffs SET status = 'rejected', reviewed_at = CURRENT_TIMESTAMP WHERE id = $1",
+    [id]
+  );
+}
+
+export async function deleteMcpHandoff(id: string): Promise<void> {
+  const db = await initDatabase();
+  await db.execute("DELETE FROM mcp_handoffs WHERE id = $1", [id]);
 }

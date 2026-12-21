@@ -1,6 +1,10 @@
+import { appendAuditLog } from "./audit.ts";
 import {
   NexusMcpError,
+  createHandoff,
+  getHandoff,
   getProjectContext,
+  listHandoffs,
   listProjects,
   searchKnowledge,
   searchMemory,
@@ -15,8 +19,13 @@ const SUPPORTED_PROTOCOL_VERSIONS = [
 
 const SERVER_INFO = {
   name: "ai-nexus-mcp",
-  version: "0.1.2",
+  version: "0.2.0",
 };
+
+export interface RequestMeta {
+  transport: "stdio" | "http";
+  clientName?: string;
+}
 
 export const MCP_TOOLS = [
   {
@@ -83,16 +92,108 @@ export const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "list_handoffs",
+    description:
+      "List AI-to-AI handoff packages for allowlisted projects. Defaults to 'approved' handoffs so unapproved drafts are not treated as trusted context.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: {
+          type: "string",
+          description: "Optional project ID filter (must be in the MCP allowlist).",
+        },
+        status: {
+          type: "string",
+          enum: ["approved", "pending", "rejected", "all"],
+          description: "Status filter (default: approved).",
+        },
+        limit: {
+          type: "number",
+          description: "Maximum number of results to return (1-20, default 10).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_handoff",
+    description:
+      "Read the full details (PRD/objective, context, instructions, constraints, progress, next action) of one handoff package belonging to an allowlisted project.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handoffId: {
+          type: "string",
+          description: "The ID returned by list_handoffs or create_handoff.",
+        },
+      },
+      required: ["handoffId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_handoff",
+    description:
+      "Submit a new project handoff (PRD/design/next steps) into AI Nexus's pending approval queue for an allowlisted project. Requires explicit write permission in AI Nexus Settings and never overwrites project context directly.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: {
+          type: "string",
+          description: "The ID of the target allowlisted project.",
+        },
+        title: {
+          type: "string",
+          description: "Short title for this handoff package.",
+        },
+        sourceAi: {
+          type: "string",
+          description: "Name of the AI client creating this handoff (e.g. ChatGPT Desktop).",
+        },
+        destinationAi: {
+          type: "string",
+          description: "Intended next AI client (e.g. Claude Desktop).",
+        },
+        objective: {
+          type: "string",
+          description: "Goal / PRD summary.",
+        },
+        context: {
+          type: "string",
+          description: "Relevant background, design decisions, or architecture notes.",
+        },
+        instructions: {
+          type: "string",
+          description: "Step-by-step instructions for the next AI.",
+        },
+        constraints: {
+          type: "string",
+          description: "Guardrails, limitations, or things to avoid.",
+        },
+        progress: {
+          type: "string",
+          description: "What has already been completed.",
+        },
+        nextAction: {
+          type: "string",
+          description: "The single clearest next action to continue work.",
+        },
+      },
+      required: ["projectId", "title"],
+      additionalProperties: false,
+    },
+  },
 ] as const;
 
-interface JsonRpcRequest {
+export interface JsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
   method?: string;
   params?: Record<string, unknown>;
 }
 
-interface JsonRpcResponse {
+export interface JsonRpcResponse {
   jsonrpc: "2.0";
   id: string | number | null;
   result?: unknown;
@@ -123,9 +224,35 @@ function makeToolError(message: string) {
   };
 }
 
+function summarizeResult(toolName: string, data: unknown): string {
+  if (!data || typeof data !== "object") return "ok";
+  const record = data as Record<string, unknown>;
+  if (toolName === "list_projects" && Array.isArray(record.projects)) {
+    return `Returned ${record.projects.length} project(s)`;
+  }
+  if (toolName === "get_project_context") {
+    return `Read project context${record.redactedSecrets ? " (secrets redacted)" : ""}`;
+  }
+  if ((toolName === "search_memory" || toolName === "search_knowledge") && typeof record.count === "number") {
+    return `Returned ${record.count} item(s)`;
+  }
+  if (toolName === "list_handoffs" && typeof record.count === "number") {
+    return `Returned ${record.count} handoff(s) (${String(record.statusFilter ?? "")})`;
+  }
+  if (toolName === "get_handoff") {
+    return `Read handoff (${String(record.status ?? "")})`;
+  }
+  if (toolName === "create_handoff") {
+    return `Queued pending handoff ${String(record.handoffId ?? "")}`;
+  }
+  return "ok";
+}
+
 export function handleJsonRpcMessage(
   msg: JsonRpcRequest,
-  paths: ResolvedNexusPaths
+  paths: ResolvedNexusPaths,
+  meta: RequestMeta = { transport: "stdio" },
+  onClientIdentified?: (name: string) => void
 ): JsonRpcResponse | null {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") {
     return {
@@ -137,7 +264,6 @@ export function handleJsonRpcMessage(
 
   const hasId = Object.prototype.hasOwnProperty.call(msg, "id");
   const method = msg.method;
-
   if (typeof method !== "string") {
     return {
       jsonrpc: "2.0",
@@ -146,7 +272,6 @@ export function handleJsonRpcMessage(
     };
   }
 
-  // Notifications have no id and require no response.
   if (!hasId) {
     return null;
   }
@@ -161,6 +286,15 @@ export function handleJsonRpcMessage(
     const negotiated = SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion)
       ? requestedVersion
       : SUPPORTED_PROTOCOL_VERSIONS[0];
+
+    const clientInfo = msg.params?.clientInfo as Record<string, unknown> | undefined;
+    if (clientInfo && typeof clientInfo.name === "string" && clientInfo.name.trim()) {
+      const label =
+        typeof clientInfo.version === "string" && clientInfo.version.trim()
+          ? `${clientInfo.name.trim()}/${clientInfo.version.trim()}`
+          : clientInfo.name.trim();
+      onClientIdentified?.(label);
+    }
 
     return {
       jsonrpc: "2.0",
@@ -194,11 +328,16 @@ export function handleJsonRpcMessage(
   }
 
   if (method === "tools/call") {
-    const toolName = msg.params?.name;
+    const toolName = typeof msg.params?.name === "string" ? msg.params.name : "";
     const args =
       msg.params?.arguments && typeof msg.params.arguments === "object"
         ? (msg.params.arguments as Record<string, unknown>)
         : {};
+    const projectId =
+      typeof args.projectId === "string" && args.projectId.trim()
+        ? args.projectId.trim()
+        : undefined;
+    const client = meta.clientName || (meta.transport === "http" ? "http-client" : "stdio-client");
 
     try {
       let data: unknown;
@@ -220,7 +359,40 @@ export function handleJsonRpcMessage(
             args.limit
           );
           break;
+        case "list_handoffs":
+          data = listHandoffs(
+            paths.dbPath,
+            paths.allowlistPath,
+            args.projectId,
+            args.status,
+            args.limit
+          );
+          break;
+        case "get_handoff":
+          data = getHandoff(paths.dbPath, paths.allowlistPath, args.handoffId);
+          break;
+        case "create_handoff":
+          data = createHandoff(paths.dbPath, paths.allowlistPath, {
+            projectId: args.projectId,
+            title: args.title,
+            sourceAi: args.sourceAi ?? client,
+            destinationAi: args.destinationAi,
+            objective: args.objective,
+            context: args.context,
+            instructions: args.instructions,
+            constraints: args.constraints,
+            progress: args.progress,
+            nextAction: args.nextAction,
+          });
+          break;
         default:
+          appendAuditLog(paths.auditLogPath, {
+            transport: meta.transport,
+            client,
+            tool: toolName || "unknown",
+            outcome: "error",
+            summary: `Unknown tool requested`,
+          });
           return {
             jsonrpc: "2.0",
             id,
@@ -231,16 +403,34 @@ export function handleJsonRpcMessage(
           };
       }
 
+      appendAuditLog(paths.auditLogPath, {
+        transport: meta.transport,
+        client,
+        tool: toolName,
+        outcome: "allowed",
+        projectId,
+        summary: summarizeResult(toolName, data),
+      });
+
       return {
         jsonrpc: "2.0",
         id,
         result: makeToolSuccess(data),
       };
     } catch (err) {
+      const denied = err instanceof NexusMcpError && err.denied;
       const message =
         err instanceof NexusMcpError
           ? err.message
           : `Tool error: ${err instanceof Error ? err.message : String(err)}`;
+      appendAuditLog(paths.auditLogPath, {
+        transport: meta.transport,
+        client,
+        tool: toolName || "unknown",
+        outcome: denied ? "denied" : "error",
+        projectId,
+        summary: message,
+      });
       return {
         jsonrpc: "2.0",
         id,

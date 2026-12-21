@@ -2552,3 +2552,205 @@ footer{border-top:1px solid #202a3e;padding:17px 42px;color:#62718a;font-size:8p
   color: #cbd5e1;
   overflow-x: auto;
 }
+
+
+.settings-mcp-subsection {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #1c2538;
+}
+
+.settings-mcp-subsection-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-mcp-subsection-header h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #f1f5f9;
+}
+
+.settings-mcp-hint {
+  display: block;
+  margin-top: 6px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.settings-mcp-handoff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.settings-mcp-handoff-card {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid #202a3e;
+  background: #0f1629;
+}
+
+.settings-mcp-handoff-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-mcp-handoff-meta {
+  font-size: 12px;
+  color: #94a3b8;
+  margin: 6px 0 8px;
+}
+
+.settings-mcp-handoff-body {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  white-space: pre-wrap;
+  line-height: 1.45;
+  margin: 6px 0;
+}
+
+.settings-mcp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.settings-mcp-badge.pending,
+.settings-mcp-badge.error {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.settings-mcp-badge.approved,
+.settings-mcp-badge.allowed {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.settings-mcp-badge.rejected,
+.settings-mcp-badge.denied {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+.settings-mcp-audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid #202a3e;
+  background: #070b16;
+}
+
+.settings-mcp-audit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #0f1629;
+}
+
+.settings-mcp-audit-time {
+  color: #64748b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+}
+
+.settings-mcp-audit-summary {
+  color: #94a3b8;
+  word-break: break-word;
+}
+
+.settings-mcp-http-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.settings-mcp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.settings-mcp-field input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #263248;
+  background: #070b16;
+  color: #f1f5f9;
+  font-size: 13px;
+}
+
+.settings-mcp-token-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.settings-mcp-token-row input {
+  flex: 1 1 260px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.settings-mcp-small-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  align-items: center;
+}
+
+.settings-mcp-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #2b3852;
+  background: #141c2f;
+  color: #e2e8f0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settings-mcp-mini-btn:hover {
+  background: #1c2842;
+}
+
+.settings-mcp-mini-btn.primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+
+.settings-mcp-mini-btn.danger {
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #f87171;
+}

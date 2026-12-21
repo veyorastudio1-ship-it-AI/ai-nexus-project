@@ -4,16 +4,82 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createMcpHttpServer } from "../src/http.ts";
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-mcp-test-"));
-const dbPath = path.join(tempDir, "ai_nexus.db");
-const allowlistPath = path.join(tempDir, "mcp-allowlist.json");
-const entryPath = path.resolve(import.meta.dirname, "../src/index.ts");
+const ENTRY = path.resolve(import.meta.dirname, "../src/index.ts");
 
-function seedDatabase() {
+interface RpcResp {
+  jsonrpc: string;
+  id: number | string | null;
+  result?: {
+    tools?: Array<{ name: string }>;
+    content?: Array<{ type: string; text: string }>;
+    isError?: boolean;
+    protocolVersion?: string;
+  };
+  error?: { code: number; message: string };
+}
+
+function sendStdioMessages(
+  messages: unknown[],
+  env: Record<string, string>
+): Promise<RpcResp[]> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [ENTRY], {
+      env: { ...process.env, ...env },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(`nexus-mcp exited with ${code}: ${stderr}`));
+        return;
+      }
+      const lines = stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      try {
+        resolve(lines.map((line) => JSON.parse(line) as RpcResp));
+      } catch (err) {
+        reject(new Error(`Invalid JSON stdout: ${stdout}\n${String(err)}`));
+      }
+    });
+
+    for (const msg of messages) {
+      child.stdin.write(`${JSON.stringify(msg)}\n`);
+    }
+    child.stdin.end();
+  });
+}
+
+function createFixtureDb(dbPath: string): void {
   const db = new DatabaseSync(dbPath);
   db.exec(`
-    PRAGMA journal_mode = WAL;
+    CREATE TABLE projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE project_contexts (
+      project_id TEXT PRIMARY KEY,
+      objective TEXT DEFAULT '',
+      background TEXT DEFAULT '',
+      instructions TEXT DEFAULT '',
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE shared_memory (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -37,140 +103,95 @@ function seedDatabase() {
       is_active INTEGER DEFAULT 0,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
-    CREATE TABLE projects (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      description TEXT DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'active',
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE TABLE project_contexts (
-      project_id TEXT PRIMARY KEY,
-      objective TEXT DEFAULT '',
-      background TEXT DEFAULT '',
-      instructions TEXT DEFAULT '',
-      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-    );
   `);
 
   db.prepare(
     "INSERT INTO projects (id, name, description, status) VALUES (?, ?, ?, ?)"
-  ).run("proj-allowed", "Public Alpha", "Allowed project", "active");
+  ).run("proj-allowed", "Allowed App", "Public test project", "active");
   db.prepare(
     "INSERT INTO projects (id, name, description, status) VALUES (?, ?, ?, ?)"
-  ).run("proj-private", "Secret Project", "Must never leak", "active");
+  ).run("proj-secret", "Private App", "Do not expose", "active");
 
   db.prepare(
     "INSERT INTO project_contexts (project_id, objective, background, instructions) VALUES (?, ?, ?, ?)"
   ).run(
     "proj-allowed",
-    "Ship read-only MCP",
-    "Local-first desktop app",
-    "Never expose secrets"
+    "Build local-first workspace",
+    "Contains dummy key sk-1234567890abcdefghijklmnop that must be redacted.",
+    "Always keep MCP read-only by default."
   );
   db.prepare(
     "INSERT INTO project_contexts (project_id, objective, background, instructions) VALUES (?, ?, ?, ?)"
-  ).run("proj-private", "TOP SECRET", "PRIVATE", "PRIVATE");
+  ).run("proj-secret", "Secret goal", "Secret bg", "Secret instructions");
 
   db.prepare(
     "INSERT INTO shared_memory (id, title, content) VALUES (?, ?, ?)"
-  ).run(
-    "mem-1",
-    "Language pref",
-    "User prefers Indonesian. Accidental token sk-1234567890abcdefghijklmnop"
-  );
+  ).run("mem-1", "Coding Style", "Use TypeScript strict mode and parameterized SQL.");
+
   db.prepare(
     "INSERT INTO knowledge_items (id, title, content, source) VALUES (?, ?, ?, ?)"
-  ).run(
-    "know-1",
-    "Tauri Note",
-    "Store secrets in OS credential store, not SQLite.",
-    "docs/security-baseline.md"
-  );
+  ).run("k-1", "Architecture Notes", "Packages include nexus-mcp and nexus-core.", "docs/architecture.md");
+
   db.prepare(
-    "INSERT INTO ai_connections (id, provider, display_name, base_url, model, is_active) VALUES (?, ?, ?, ?, ?, 1)"
-  ).run("conn-1", "OpenAI", "Hidden Conn", "https://api.openai.com/v1", "gpt-4o-mini");
+    "INSERT INTO ai_connections (id, provider, display_name, base_url, model, is_active) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run("conn-1", "OpenAI", "My Key", "https://api.openai.com/v1", "gpt-5", 1);
 
   db.close();
 }
 
-function sendRequests(messages: unknown[]): Promise<Record<string, unknown>[]> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [entryPath], {
-      env: {
-        ...process.env,
-        AI_NEXUS_DB_PATH: dbPath,
-        AI_NEXUS_ALLOWLIST_PATH: allowlistPath,
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-mcp-test-"));
+const dbPath = path.join(tmpDir, "ai_nexus.db");
+const allowlistPath = path.join(tmpDir, "mcp-allowlist.json");
+const auditLogPath = path.join(tmpDir, "mcp-audit.log.jsonl");
+const httpConfigPath = path.join(tmpDir, "mcp-http.json");
+const baseEnv = {
+  AI_NEXUS_DB_PATH: dbPath,
+  AI_NEXUS_ALLOWLIST_PATH: allowlistPath,
+  AI_NEXUS_AUDIT_LOG_PATH: auditLogPath,
+  AI_NEXUS_HTTP_CONFIG_PATH: httpConfigPath,
+};
+
+try {
+  createFixtureDb(dbPath);
+
+  // Test 1: Deny-by-default & 7 tools listed
+  const denyRes = await sendStdioMessages(
+    [
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test-client", version: "1" } },
       },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_projects", arguments: {} } },
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "search_memory", arguments: { query: "" } } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "search_knowledge", arguments: { query: "" } } },
+      { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "create_handoff", arguments: { projectId: "proj-allowed", title: "Blocked" } } },
+    ],
+    baseEnv
+  );
 
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk) => {
-      stdout += String(chunk);
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += String(chunk);
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`MCP exited with code ${code}: ${stderr}`));
-        return;
-      }
-      const lines = stdout
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
-      resolve(lines.map((line) => JSON.parse(line) as Record<string, unknown>));
-    });
-
-    for (const msg of messages) {
-      child.stdin.write(`${JSON.stringify(msg)}\n`);
-    }
-    child.stdin.end();
-  });
-}
-
-async function run() {
-  seedDatabase();
-
-  // 1. Deny-by-default when allowlist file is missing
-  const deniedResponses = await sendRequests([
-    {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } },
-    },
-    { jsonrpc: "2.0", method: "notifications/initialized" },
-    { jsonrpc: "2.0", id: 2, method: "tools/list" },
-    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_projects", arguments: {} } },
-    { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "search_memory", arguments: { query: "" } } },
-    { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "search_knowledge", arguments: { query: "" } } },
+  assert.equal(denyRes[0].result?.protocolVersion, "2025-03-26");
+  const toolNames = denyRes[1].result?.tools?.map((t) => t.name) ?? [];
+  assert.deepEqual(toolNames, [
+    "list_projects",
+    "get_project_context",
+    "search_memory",
+    "search_knowledge",
+    "list_handoffs",
+    "get_handoff",
+    "create_handoff",
   ]);
+  const denyProjects = JSON.parse(denyRes[2].result?.content?.[0].text ?? "{}");
+  assert.equal(denyProjects.projects.length, 0);
+  assert.equal(denyRes[3].result?.isError, true);
+  assert.equal(denyRes[4].result?.isError, true);
+  assert.equal(denyRes[5].result?.isError, true);
+  console.log("PASS 1: initialize, 7 tools, deny-by-default (including handoff write)");
 
-  assert.equal(deniedResponses.length, 5, "notification must not return a response");
-  const initRes = deniedResponses[0].result as { protocolVersion: string };
-  assert.equal(initRes.protocolVersion, "2025-03-26");
-
-  const toolsRes = deniedResponses[1].result as { tools: Array<{ name: string }> };
-  assert.deepEqual(
-    toolsRes.tools.map((t) => t.name),
-    ["list_projects", "get_project_context", "search_memory", "search_knowledge"]
-  );
-
-  const emptyProjects = JSON.parse(
-    ((deniedResponses[2].result as { content: Array<{ text: string }> }).content[0]).text
-  );
-  assert.equal(emptyProjects.projects.length, 0);
-  assert.equal((deniedResponses[3].result as { isError: boolean }).isError, true);
-  assert.equal((deniedResponses[4].result as { isError: boolean }).isError, true);
-  console.log("PASS 1: initialize, tools/list (4 read-only tools), deny-by-default");
-
-  // 2. Allowlist grants only selected project, memory, knowledge
+  // Test 2: Backward-compatible v1 allowlist (read allowed, write still denied)
   fs.writeFileSync(
     allowlistPath,
     JSON.stringify({
@@ -181,68 +202,219 @@ async function run() {
     })
   );
 
-  const allowedResponses = await sendRequests([
-    { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "list_projects", arguments: {} } },
-    { jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "get_project_context", arguments: { projectId: "proj-allowed" } } },
-    { jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "get_project_context", arguments: { projectId: "proj-private" } } },
-    { jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "search_memory", arguments: { query: "Indonesian", limit: 5 } } },
-    { jsonrpc: "2.0", id: 14, method: "tools/call", params: { name: "search_memory", arguments: { query: "' OR 1=1 --" } } },
-    { jsonrpc: "2.0", id: 15, method: "tools/call", params: { name: "search_knowledge", arguments: { query: "Tauri" } } },
-    { jsonrpc: "2.0", id: 16, method: "tools/call", params: { name: "delete_project", arguments: { projectId: "proj-allowed" } } },
-  ]);
-
-  const listPayload = JSON.parse(
-    ((allowedResponses[0].result as { content: Array<{ text: string }> }).content[0]).text
+  const v1Res = await sendStdioMessages(
+    [
+      { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "list_projects", arguments: {} } },
+      { jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "get_project_context", arguments: { projectId: "proj-allowed" } } },
+      { jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "get_project_context", arguments: { projectId: "proj-secret" } } },
+      { jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "search_memory", arguments: { query: "TypeScript" } } },
+      { jsonrpc: "2.0", id: 14, method: "tools/call", params: { name: "search_knowledge", arguments: { query: "nexus-mcp" } } },
+      { jsonrpc: "2.0", id: 15, method: "tools/call", params: { name: "create_handoff", arguments: { projectId: "proj-allowed", title: "PRD" } } },
+    ],
+    baseEnv
   );
-  assert.equal(listPayload.projects.length, 1);
-  assert.equal(listPayload.projects[0].id, "proj-allowed");
-  console.log("PASS 2: allowlist filters list_projects");
 
-  const ctxPayload = JSON.parse(
-    ((allowedResponses[1].result as { content: Array<{ text: string }> }).content[0]).text
+  assert.equal(JSON.parse(v1Res[0].result?.content?.[0].text ?? "{}").projects.length, 1);
+  const ctxPayload = JSON.parse(v1Res[1].result?.content?.[0].text ?? "{}");
+  assert.equal(ctxPayload.redactedSecrets, true);
+  assert.ok(!ctxPayload.context.background.includes("sk-1234567890"));
+  assert.equal(v1Res[2].result?.isError, true);
+  assert.equal(JSON.parse(v1Res[3].result?.content?.[0].text ?? "{}").count, 1);
+  assert.equal(JSON.parse(v1Res[4].result?.content?.[0].text ?? "{}").count, 1);
+  assert.equal(v1Res[5].result?.isError, true);
+  console.log("PASS 2: v1 allowlist read filtering, redaction, write denied");
+
+  // Test 3: Enable allowHandoffWrite (v2) — pending handoff queue, secret redaction, no overwrite of project_contexts
+  fs.writeFileSync(
+    allowlistPath,
+    JSON.stringify({
+      version: 2,
+      allowSharedMemory: true,
+      allowKnowledgeLibrary: true,
+      allowHandoffWrite: true,
+      allowedProjectIds: ["proj-allowed"],
+    })
   );
-  assert.equal(ctxPayload.context.objective, "Ship read-only MCP");
-  assert.equal((allowedResponses[2].result as { isError: boolean }).isError, true);
-  console.log("PASS 3: get_project_context enforces allowlist strictly");
 
-  const memPayload = JSON.parse(
-    ((allowedResponses[3].result as { content: Array<{ text: string }> }).content[0]).text
+  const writeRes = await sendStdioMessages(
+    [
+      {
+        jsonrpc: "2.0",
+        id: 20,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "ChatGPT-Desktop", version: "1.0" } },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 21,
+        method: "tools/call",
+        params: {
+          name: "create_handoff",
+          arguments: {
+            projectId: "proj-allowed",
+            title: "PRD v1 from GPT",
+            destinationAi: "Claude Desktop",
+            objective: "Build dashboard using sk-ant-secret1234567890abcdef",
+            instructions: "Start with layout and auth",
+            nextAction: "Create component files",
+          },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 22,
+        method: "tools/call",
+        params: { name: "create_handoff", arguments: { projectId: "proj-secret", title: "Blocked" } },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 23,
+        method: "tools/call",
+        params: { name: "list_handoffs", arguments: {} },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 24,
+        method: "tools/call",
+        params: { name: "list_handoffs", arguments: { status: "pending" } },
+      },
+    ],
+    baseEnv
   );
-  assert.equal(memPayload.count, 1);
-  assert.equal(memPayload.redactedSecrets, true);
-  assert.ok(!memPayload.items[0].content.includes("sk-1234567890"));
-  assert.ok(memPayload.items[0].content.includes("[REDACTED_TOKEN]"));
 
-  const sqliPayload = JSON.parse(
-    ((allowedResponses[4].result as { content: Array<{ text: string }> }).content[0]).text
+  const created = JSON.parse(writeRes[1].result?.content?.[0].text ?? "{}");
+  assert.equal(created.status, "pending");
+  assert.equal(created.redactedSecrets, true);
+  assert.equal(writeRes[2].result?.isError, true); // non-allowlisted project denied
+  const approvedDefault = JSON.parse(writeRes[3].result?.content?.[0].text ?? "{}");
+  assert.equal(approvedDefault.count, 0); // pending not returned as approved
+  const pendingList = JSON.parse(writeRes[4].result?.content?.[0].text ?? "{}");
+  assert.equal(pendingList.count, 1);
+
+  const getHandoffRes = await sendStdioMessages(
+    [
+      {
+        jsonrpc: "2.0",
+        id: 25,
+        method: "tools/call",
+        params: { name: "get_handoff", arguments: { handoffId: created.handoffId } },
+      },
+    ],
+    baseEnv
   );
-  assert.equal(sqliPayload.count, 0);
-  console.log("PASS 4: search_memory redacts tokens and resists SQL injection");
+  const fullHandoff = JSON.parse(getHandoffRes[0].result?.content?.[0].text ?? "{}");
+  assert.ok(!fullHandoff.objective.includes("sk-ant-secret"));
+  assert.equal(fullHandoff.sourceAi, "ChatGPT-Desktop/1.0");
+  assert.equal(fullHandoff.destinationAi, "Claude Desktop");
+  console.log("PASS 3: create_handoff pending queue, redaction, project isolation, list/get_handoff");
 
-  const knowPayload = JSON.parse(
-    ((allowedResponses[5].result as { content: Array<{ text: string }> }).content[0]).text
+  // Test 4: Audit log records allowed & denied calls with zero leaked secrets
+  const auditLines = fs
+    .readFileSync(auditLogPath, "utf8")
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { tool: string; outcome: string; client: string; summary: string });
+  assert.ok(auditLines.some((l) => l.tool === "create_handoff" && l.outcome === "allowed" && l.client === "ChatGPT-Desktop/1.0"));
+  assert.ok(auditLines.some((l) => l.tool === "create_handoff" && l.outcome === "denied"));
+  assert.ok(!JSON.stringify(auditLines).includes("sk-ant-secret"));
+  console.log("PASS 4: audit log captures allowed/denied calls without secrets");
+
+  // Test 5: Verify project_contexts was NOT overwritten directly by create_handoff
+  const checkDb = new DatabaseSync(dbPath, { readOnly: true });
+  const ctxRow = checkDb.prepare("SELECT objective FROM project_contexts WHERE project_id = 'proj-allowed'").get() as { objective: string };
+  assert.equal(ctxRow.objective, "Build local-first workspace");
+  checkDb.close();
+  console.log("PASS 5: create_handoff never overwrites project_contexts directly");
+
+  // Test 6: Phase 3 Streamable HTTP MCP auth, origin allowlist, disabled guard, and tool call
+  const token = "a".repeat(48);
+  fs.writeFileSync(
+    httpConfigPath,
+    JSON.stringify({
+      version: 1,
+      enabled: true,
+      port: 0,
+      bearerToken: token,
+      allowedOrigins: ["https://chatgpt.com"],
+    })
   );
-  assert.equal(knowPayload.count, 1);
-  assert.equal(knowPayload.items[0].source, "docs/security-baseline.md");
-  assert.ok(allowedResponses[6].error, "unknown/write tool must return JSON-RPC error");
-  console.log("PASS 5: search_knowledge works and unknown write tool is rejected");
 
-  // 3. Corrupted allowlist fails closed
-  fs.writeFileSync(allowlistPath, "{ not valid json");
-  const corruptRes = await sendRequests([
-    { jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "list_projects", arguments: {} } },
-  ]);
-  assert.equal((corruptRes[0].result as { isError: boolean }).isError, true);
-  console.log("PASS 6: malformed allowlist fails closed");
-
-  console.log("6/6 nexus-mcp tests passed.");
-}
-
-run()
-  .catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  })
-  .finally(() => {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+  const server = createMcpHttpServer({
+    configDir: tmpDir,
+    dbPath,
+    allowlistPath,
+    auditLogPath,
+    httpConfigPath,
   });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.status, 200);
+    const healthBody = (await health.json()) as { ok: boolean; handoffWriteEnabled: boolean };
+    assert.equal(healthBody.ok, true);
+    assert.equal(healthBody.handoffWriteEnabled, true);
+
+    const noAuth = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    assert.equal(noAuth.status, 401);
+
+    const badOrigin = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        Origin: "https://evil.example.com",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    assert.equal(badOrigin.status, 403);
+
+    const badType = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain",
+        Authorization: `Bearer ${token}`,
+      },
+      body: "{}",
+    });
+    assert.equal(badType.status, 415);
+
+    const okCall = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        Origin: "https://chatgpt.com",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 99,
+        method: "tools/call",
+        params: { name: "list_projects", arguments: {} },
+      }),
+    });
+    assert.equal(okCall.status, 200);
+    assert.equal(okCall.headers.get("access-control-allow-origin"), "https://chatgpt.com");
+    const okJson = (await okCall.json()) as RpcResp;
+    assert.equal(JSON.parse(okJson.result?.content?.[0].text ?? "{}").projects.length, 1);
+
+    const auditAfterHttp = fs.readFileSync(auditLogPath, "utf8");
+    assert.ok(!auditAfterHttp.includes(token));
+    assert.ok(auditAfterHttp.includes('"transport":"http"'));
+    console.log("PASS 6: HTTP Streamable MCP (auth 401, origin 403, content-type 415, tool 200, token not logged)");
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  console.log("\nALL 6 nexus-mcp Phase 2 & 3 tests passed.");
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

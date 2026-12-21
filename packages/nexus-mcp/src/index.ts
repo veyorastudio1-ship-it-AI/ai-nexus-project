@@ -4,6 +4,7 @@ import { resolveNexusPaths } from "./paths.ts";
 import { handleJsonRpcMessage } from "./server.ts";
 
 const paths = resolveNexusPaths();
+let clientName = "stdio-client";
 
 const rl = readline.createInterface({
   input: process.stdin,
@@ -30,7 +31,14 @@ rl.on("line", (line) => {
     return;
   }
 
-  const response = handleJsonRpcMessage(parsed as Record<string, unknown>, paths);
+  const response = handleJsonRpcMessage(
+    parsed as Record<string, unknown>,
+    paths,
+    { transport: "stdio", clientName },
+    (name) => {
+      clientName = name;
+    }
+  );
   if (response) {
     writeMessage(response);
   }
@@ -41,5 +49,5 @@ rl.on("error", (err) => {
 });
 
 process.stderr.write(
-  `[nexus-mcp] ready (read-only STDIO). db=${paths.dbPath} allowlist=${paths.allowlistPath}\n`
+  `[nexus-mcp] ready (STDIO). db=${paths.dbPath} allowlist=${paths.allowlistPath} audit=${paths.auditLogPath}\n`
 );

@@ -25,18 +25,30 @@ import {
   Upload,
   Copy,
   Check,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from "lucide-react";
 
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { isEncryptedBackupContent, parseBackup, serializeBackup } from "./lib/backup";
 import {
+  clearMcpAuditLogs,
   createDefaultMcpAllowlist,
+  createDefaultMcpHttpConfig,
+  generateBearerToken,
   getMcpAllowlist,
+  getMcpAuditLogs,
   getMcpConfigPaths,
+  getMcpHttpConfig,
   saveMcpAllowlist,
+  saveMcpHttpConfig,
   type McpAllowlist,
+  type McpAuditEntry,
   type McpConfigPaths,
+  type McpHttpConfig,
 } from "./lib/mcp";
 import {
   initDatabase,
@@ -61,8 +73,13 @@ import {
   deleteProject,
   getProjectContext,
   saveProjectContext,
+  getMcpHandoffs,
+  approveMcpHandoff,
+  rejectMcpHandoff,
+  deleteMcpHandoff,
   exportDatabaseData,
   importDatabaseData,
+  type McpHandoff,
   type ProjectContext,
   type Project,
   type MemoryItem,
@@ -156,6 +173,129 @@ export default function App() {
   const [mcpMessage, setMcpMessage] = useState("");
   const [mcpError, setMcpError] = useState("");
   const [mcpCopied, setMcpCopied] = useState(false);
+  const [mcpHandoffs, setMcpHandoffs] = useState<McpHandoff[]>([]);
+  const [mcpAuditLogs, setMcpAuditLogs] = useState<McpAuditEntry[]>([]);
+  const [mcpApplyContextIds, setMcpApplyContextIds] = useState<Record<string, boolean>>({});
+  const [mcpHandoffMessage, setMcpHandoffMessage] = useState("");
+  const [mcpHandoffError, setMcpHandoffError] = useState("");
+  const [mcpHttpConfig, setMcpHttpConfig] = useState<McpHttpConfig>(createDefaultMcpHttpConfig);
+  const [mcpHttpOriginsText, setMcpHttpOriginsText] = useState("");
+  const [mcpHttpShowToken, setMcpHttpShowToken] = useState(false);
+  const [mcpHttpTokenCopied, setMcpHttpTokenCopied] = useState(false);
+  const [mcpHttpSaving, setMcpHttpSaving] = useState(false);
+  const [mcpHttpMessage, setMcpHttpMessage] = useState("");
+  const [mcpHttpError, setMcpHttpError] = useState("");
+  const [mcpAuditMessage, setMcpAuditMessage] = useState("");
+
+  async function refreshMcpActivity() {
+    try {
+      const [handoffs, logs] = await Promise.all([
+        getMcpHandoffs(),
+        getMcpAuditLogs(80).catch(() => []),
+      ]);
+      setMcpHandoffs(handoffs);
+      setMcpAuditLogs(logs);
+    } catch (error) {
+      console.error("Failed to refresh MCP activity:", error);
+    }
+  }
+
+  async function handleApproveMcpHandoff(handoffId: string) {
+    setMcpHandoffMessage("");
+    setMcpHandoffError("");
+    try {
+      const applyCtx = mcpApplyContextIds[handoffId] ?? true;
+      await approveMcpHandoff(handoffId, applyCtx);
+      const updatedProjects = await getProjects();
+      setProjects(updatedProjects);
+      await refreshMcpActivity();
+      setMcpHandoffMessage(t("settings.mcp.handoffApproved"));
+    } catch (error) {
+      console.error("Failed to approve MCP handoff:", error);
+      setMcpHandoffError(t("settings.mcp.handoffError"));
+    }
+  }
+
+  async function handleRejectMcpHandoff(handoffId: string) {
+    setMcpHandoffMessage("");
+    setMcpHandoffError("");
+    try {
+      await rejectMcpHandoff(handoffId);
+      await refreshMcpActivity();
+      setMcpHandoffMessage(t("settings.mcp.handoffRejected"));
+    } catch (error) {
+      console.error("Failed to reject MCP handoff:", error);
+      setMcpHandoffError(t("settings.mcp.handoffError"));
+    }
+  }
+
+  async function handleDeleteMcpHandoff(handoffId: string) {
+    setMcpHandoffMessage("");
+    setMcpHandoffError("");
+    try {
+      await deleteMcpHandoff(handoffId);
+      await refreshMcpActivity();
+    } catch (error) {
+      console.error("Failed to delete MCP handoff:", error);
+      setMcpHandoffError(t("settings.mcp.handoffError"));
+    }
+  }
+
+  async function handleClearMcpAuditLogs() {
+    setMcpAuditMessage("");
+    try {
+      await clearMcpAuditLogs();
+      setMcpAuditLogs([]);
+      setMcpAuditMessage(t("settings.mcp.auditCleared"));
+    } catch (error) {
+      console.error("Failed to clear MCP audit logs:", error);
+    }
+  }
+
+  function handleGenerateHttpToken() {
+    const token = generateBearerToken();
+    setMcpHttpConfig((current) => ({ ...current, bearerToken: token }));
+    setMcpHttpShowToken(true);
+    setMcpHttpMessage("");
+    setMcpHttpError("");
+  }
+
+  async function handleCopyHttpToken() {
+    if (!mcpHttpConfig.bearerToken) return;
+    try {
+      await navigator.clipboard.writeText(mcpHttpConfig.bearerToken);
+      setMcpHttpTokenCopied(true);
+      setTimeout(() => setMcpHttpTokenCopied(false), 2000);
+    } catch {
+      // Ignore clipboard restrictions
+    }
+  }
+
+  async function handleSaveMcpHttpConfig() {
+    setMcpHttpSaving(true);
+    setMcpHttpMessage("");
+    setMcpHttpError("");
+    try {
+      const parsedPort = Number(mcpHttpConfig.port);
+      const origins = mcpHttpOriginsText
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const saved = await saveMcpHttpConfig({
+        ...mcpHttpConfig,
+        port: Number.isInteger(parsedPort) ? parsedPort : 39120,
+        allowedOrigins: origins,
+      });
+      setMcpHttpConfig(saved);
+      setMcpHttpOriginsText(saved.allowedOrigins.join(", "));
+      setMcpHttpMessage(t("settings.mcp.httpSaved"));
+    } catch (error) {
+      console.error("Failed to save MCP HTTP config:", error);
+      setMcpHttpError(t("settings.mcp.httpSaveError"));
+    } finally {
+      setMcpHttpSaving(false);
+    }
+  }
 
   async function handleSaveMcpPermissions() {
     setMcpSaving(true);
@@ -381,15 +521,27 @@ export default function App() {
             : "50";
         const initialLanguage: Language = savedLanguage === "id" ? "id" : "en";
 
-        const [memoryData, knowledgeData, connectionData, projectData, allowlistData, pathsData] =
-          await Promise.all([
-            getMemories(),
-            getKnowledgeItems(),
-            getAIConnections(),
-            getProjects(),
-            getMcpAllowlist().catch(() => createDefaultMcpAllowlist()),
-            getMcpConfigPaths().catch(() => null),
-          ]);
+        const [
+          memoryData,
+          knowledgeData,
+          connectionData,
+          projectData,
+          allowlistData,
+          pathsData,
+          handoffData,
+          auditData,
+          httpCfgData,
+        ] = await Promise.all([
+          getMemories(),
+          getKnowledgeItems(),
+          getAIConnections(),
+          getProjects(),
+          getMcpAllowlist().catch(() => createDefaultMcpAllowlist()),
+          getMcpConfigPaths().catch(() => null),
+          getMcpHandoffs().catch(() => []),
+          getMcpAuditLogs(80).catch(() => []),
+          getMcpHttpConfig().catch(() => createDefaultMcpHttpConfig()),
+        ]);
 
         if (mounted) {
           setLanguage(initialLanguage);
@@ -400,6 +552,10 @@ export default function App() {
           setProjects(projectData);
           setMcpAllowlist(allowlistData);
           setMcpPaths(pathsData);
+          setMcpHandoffs(handoffData);
+          setMcpAuditLogs(auditData);
+          setMcpHttpConfig(httpCfgData);
+          setMcpHttpOriginsText(httpCfgData.allowedOrigins.join(", "));
           setDatabaseStatus("ready");
         }
       } catch (error) {
@@ -2152,6 +2308,22 @@ async function handleToggleConnection(connection: AIConnection) {
                       />
                       {t("settings.mcp.allowKnowledge")}
                     </label>
+                    <label className="settings-mcp-check">
+                      <input
+                        type="checkbox"
+                        checked={mcpAllowlist.allowHandoffWrite}
+                        onChange={(event) =>
+                          setMcpAllowlist((current) => ({
+                            ...current,
+                            allowHandoffWrite: event.target.checked,
+                          }))
+                        }
+                      />
+                      {t("settings.mcp.allowHandoffWrite")}
+                    </label>
+                    <small className="settings-mcp-hint">
+                      {t("settings.mcp.handoffWriteHint")}
+                    </small>
                   </div>
 
                   <div className="settings-mcp-projects">
@@ -2211,6 +2383,278 @@ async function handleToggleConnection(connection: AIConnection) {
 
                   <pre className="settings-mcp-config">{mcpClientConfigSnippet}</pre>
                   <p>{t("settings.mcp.note")}</p>
+
+                  <div className="settings-mcp-subsection">
+                    <div className="settings-mcp-subsection-header">
+                      <h4>{t("settings.mcp.handoffsTitle")}</h4>
+                      <button
+                        type="button"
+                        className="settings-mcp-mini-btn"
+                        onClick={() => void refreshMcpActivity()}
+                      >
+                        <RefreshCw size={13} />
+                        {t("settings.mcp.refresh")}
+                      </button>
+                    </div>
+                    <p>{t("settings.mcp.handoffsDescription")}</p>
+                    {mcpHandoffMessage && (
+                      <p className="memory-success" role="status">{mcpHandoffMessage}</p>
+                    )}
+                    {mcpHandoffError && (
+                      <div className="playground-error" role="alert">{mcpHandoffError}</div>
+                    )}
+                    {mcpHandoffs.length === 0 ? (
+                      <small className="settings-mcp-hint">{t("settings.mcp.handoffsEmpty")}</small>
+                    ) : (
+                      <div className="settings-mcp-handoff-list">
+                        {mcpHandoffs.map((handoff) => {
+                          const projectLabel =
+                            projects.find((p) => p.id === handoff.project_id)?.name ||
+                            handoff.project_id;
+                          const badgeLabel =
+                            handoff.status === "approved"
+                              ? t("settings.mcp.statusApproved")
+                              : handoff.status === "rejected"
+                                ? t("settings.mcp.statusRejected")
+                                : t("settings.mcp.statusPending");
+                          return (
+                            <div className="settings-mcp-handoff-card" key={handoff.id}>
+                              <div className="settings-mcp-handoff-top">
+                                <strong>{handoff.title}</strong>
+                                <span className={`settings-mcp-badge ${handoff.status}`}>
+                                  {badgeLabel}
+                                </span>
+                              </div>
+                              <div className="settings-mcp-handoff-meta">
+                                {projectLabel} • {handoff.source_ai || "External AI"} →{" "}
+                                {handoff.destination_ai || "Any AI"} • {handoff.created_at}
+                              </div>
+                              {handoff.objective && (
+                                <p className="settings-mcp-handoff-body">
+                                  <strong>Objective:</strong> {handoff.objective}
+                                </p>
+                              )}
+                              {handoff.instructions && (
+                                <p className="settings-mcp-handoff-body">
+                                  <strong>Instructions:</strong> {handoff.instructions}
+                                </p>
+                              )}
+                              {handoff.next_action && (
+                                <p className="settings-mcp-handoff-body">
+                                  <strong>Next Action:</strong> {handoff.next_action}
+                                </p>
+                              )}
+                              <div className="settings-mcp-small-actions">
+                                {handoff.status === "pending" && (
+                                  <>
+                                    <label className="settings-mcp-check">
+                                      <input
+                                        type="checkbox"
+                                        checked={mcpApplyContextIds[handoff.id] ?? true}
+                                        onChange={(event) =>
+                                          setMcpApplyContextIds((current) => ({
+                                            ...current,
+                                            [handoff.id]: event.target.checked,
+                                          }))
+                                        }
+                                      />
+                                      {t("settings.mcp.applyToContext")}
+                                    </label>
+                                    <button
+                                      type="button"
+                                      className="settings-mcp-mini-btn primary"
+                                      onClick={() => void handleApproveMcpHandoff(handoff.id)}
+                                    >
+                                      <Check size={13} />
+                                      {t("settings.mcp.approveHandoff")}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="settings-mcp-mini-btn danger"
+                                      onClick={() => void handleRejectMcpHandoff(handoff.id)}
+                                    >
+                                      <X size={13} />
+                                      {t("settings.mcp.rejectHandoff")}
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  className="settings-mcp-mini-btn"
+                                  onClick={() => void handleDeleteMcpHandoff(handoff.id)}
+                                >
+                                  <Trash2 size={13} />
+                                  {t("settings.mcp.deleteHandoff")}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="settings-mcp-subsection">
+                    <div className="settings-mcp-subsection-header">
+                      <h4>{t("settings.mcp.auditTitle")}</h4>
+                      <div className="settings-mcp-small-actions">
+                        <button
+                          type="button"
+                          className="settings-mcp-mini-btn"
+                          onClick={() => void refreshMcpActivity()}
+                        >
+                          <RefreshCw size={13} />
+                          {t("settings.mcp.refresh")}
+                        </button>
+                        <button
+                          type="button"
+                          className="settings-mcp-mini-btn danger"
+                          onClick={() => void handleClearMcpAuditLogs()}
+                        >
+                          <Trash2 size={13} />
+                          {t("settings.mcp.clearAudit")}
+                        </button>
+                      </div>
+                    </div>
+                    <p>{t("settings.mcp.auditDescription")}</p>
+                    {mcpAuditMessage && (
+                      <p className="memory-success" role="status">{mcpAuditMessage}</p>
+                    )}
+                    {mcpPaths?.auditLogPath && (
+                      <div className="settings-mcp-meta">
+                        <strong>{t("settings.mcp.auditPath")}</strong>{" "}
+                        <span>{mcpPaths.auditLogPath}</span>
+                      </div>
+                    )}
+                    {mcpAuditLogs.length === 0 ? (
+                      <small className="settings-mcp-hint">{t("settings.mcp.auditEmpty")}</small>
+                    ) : (
+                      <div className="settings-mcp-audit-list">
+                        {mcpAuditLogs.map((entry, idx) => (
+                          <div className="settings-mcp-audit-row" key={`${entry.timestamp}-${idx}`}>
+                            <span className="settings-mcp-audit-time">{entry.timestamp}</span>
+                            <span className={`settings-mcp-badge ${entry.outcome}`}>
+                              {entry.outcome}
+                            </span>
+                            <strong>{entry.tool}</strong>
+                            <span>[{entry.transport}] {entry.client}</span>
+                            <span className="settings-mcp-audit-summary">{entry.summary}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="settings-mcp-subsection">
+                    <h4>{t("settings.mcp.httpTitle")}</h4>
+                    <p>{t("settings.mcp.httpDescription")}</p>
+                    <div className="settings-mcp-http-grid">
+                      <label className="settings-mcp-check">
+                        <input
+                          type="checkbox"
+                          checked={mcpHttpConfig.enabled}
+                          onChange={(event) =>
+                            setMcpHttpConfig((current) => ({
+                              ...current,
+                              enabled: event.target.checked,
+                            }))
+                          }
+                        />
+                        {t("settings.mcp.httpEnable")}
+                      </label>
+                      <label className="settings-mcp-field">
+                        <span>{t("settings.mcp.httpPort")}</span>
+                        <input
+                          type="number"
+                          min={1024}
+                          max={65535}
+                          value={mcpHttpConfig.port}
+                          onChange={(event) =>
+                            setMcpHttpConfig((current) => ({
+                              ...current,
+                              port: Number(event.target.value),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="settings-mcp-field">
+                        <span>{t("settings.mcp.httpToken")}</span>
+                        <div className="settings-mcp-token-row">
+                          <input
+                            type={mcpHttpShowToken ? "text" : "password"}
+                            value={mcpHttpConfig.bearerToken}
+                            onChange={(event) =>
+                              setMcpHttpConfig((current) => ({
+                                ...current,
+                                bearerToken: event.target.value,
+                              }))
+                            }
+                            placeholder="min 32 characters"
+                          />
+                          <button
+                            type="button"
+                            className="settings-mcp-mini-btn"
+                            onClick={() => setMcpHttpShowToken((prev) => !prev)}
+                            aria-label="Toggle token visibility"
+                          >
+                            {mcpHttpShowToken ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="settings-mcp-mini-btn"
+                            onClick={handleGenerateHttpToken}
+                          >
+                            <KeyRound size={13} />
+                            {t("settings.mcp.httpGenerateToken")}
+                          </button>
+                          <button
+                            type="button"
+                            className="settings-mcp-mini-btn"
+                            onClick={() => void handleCopyHttpToken()}
+                          >
+                            {mcpHttpTokenCopied ? <Check size={13} /> : <Copy size={13} />}
+                            {mcpHttpTokenCopied
+                              ? t("settings.mcp.httpCopiedToken")
+                              : t("settings.mcp.httpCopyToken")}
+                          </button>
+                        </div>
+                      </label>
+                      <label className="settings-mcp-field">
+                        <span>{t("settings.mcp.httpOrigins")}</span>
+                        <input
+                          type="text"
+                          value={mcpHttpOriginsText}
+                          onChange={(event) => setMcpHttpOriginsText(event.target.value)}
+                          placeholder="https://chatgpt.com, https://claude.ai"
+                        />
+                      </label>
+                    </div>
+                    <div className="settings-backup-actions">
+                      <button
+                        type="button"
+                        className="settings-backup-button primary"
+                        disabled={mcpHttpSaving}
+                        onClick={() => void handleSaveMcpHttpConfig()}
+                      >
+                        <Save size={15} />
+                        {mcpHttpSaving ? t("settings.mcp.saving") : t("settings.mcp.httpSave")}
+                      </button>
+                    </div>
+                    {mcpHttpMessage && (
+                      <p className="memory-success" role="status">{mcpHttpMessage}</p>
+                    )}
+                    {mcpHttpError && (
+                      <div className="playground-error" role="alert">{mcpHttpError}</div>
+                    )}
+                    {mcpPaths?.httpConfigPath && (
+                      <div className="settings-mcp-meta">
+                        <strong>{t("settings.mcp.httpConfigPath")}</strong>{" "}
+                        <span>{mcpPaths.httpConfigPath}</span>
+                      </div>
+                    )}
+                    <pre className="settings-mcp-config">{`Endpoint: http://127.0.0.1:${mcpHttpConfig.port}/mcp\nStart:    npm --prefix <REPO_PATH>\\packages\\nexus-mcp run start:http`}</pre>
+                    <p>{t("settings.mcp.httpCommandNote")}</p>
+                  </div>
                 </div>
 
                 {languageError && (

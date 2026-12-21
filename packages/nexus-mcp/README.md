@@ -1,59 +1,41 @@
-# AI Nexus MCP Server (`nexus-mcp`)
+# nexus-mcp
 
-Read-only **STDIO** Model Context Protocol (MCP) server for **AI Nexus**.
+Zero-dependency MCP server for **AI Nexus** using Node.js 22+/24+ built-in `node:sqlite`, `node:http`, and `node:crypto`.
 
-It lets MCP-compatible AI clients (such as Claude Desktop or Cursor) read explicitly allowlisted local projects, Shared Memory, and Knowledge Library **even when the AI Nexus desktop window is closed**.
+## Modes
 
-## Security Guarantees (v0.1.0)
+1. **Local STDIO (default)** — `npm start` (`node src/index.ts`)
+   - Spawned directly by Claude Desktop, Cursor, VS Code, or ChatGPT Desktop.
+   - Keeps working even when the AI Nexus desktop window is closed.
+2. **Local Streamable HTTP (opt-in)** — `npm run start:http` (`node src/http.ts`)
+   - Disabled by default. Enable and generate a Bearer token in **AI Nexus Settings → MCP Access**.
+   - Binds strictly to `127.0.0.1` (default port `39120`), enforces constant-time Bearer token auth, Origin allowlist checks, `application/json`, and a 256 KB body limit.
+   - For browser clients (ChatGPT Web / Claude Web), put this endpoint behind your own **HTTPS tunnel** (e.g., Cloudflare Tunnel or ngrok) and never expose raw HTTP to the public internet.
 
-- **Read-only only:** Opens `ai_nexus.db` with `{ readOnly: true }` and `PRAGMA query_only = ON`.
-- **Deny by default:** Reads `mcp-allowlist.json` on every request; if missing or invalid, all access is denied.
-- **No API keys exposed:** Never queries `ai_connections` or Windows Credential Manager.
-- **Bounded & redacted output:** Limits result count (`1–20`), truncates long text, and masks common API token patterns (`sk-...`, `AIza...`, `ghp_...`, etc.) before returning content.
-- **Zero runtime dependencies:** Uses Node.js 22+/24+ built-in `node:sqlite`.
+## Tools
 
-## Tools Exposed
-
+Read-only (SQLite opened with `{ readOnly: true }` and `PRAGMA query_only = ON`):
 1. `list_projects` — List allowlisted projects.
 2. `get_project_context` — Read objective, background, and instructions for one allowlisted project.
-3. `search_memory` — Search Shared Memory (only if `allowSharedMemory: true`).
-4. `search_knowledge` — Search Knowledge Library (only if `allowKnowledgeLibrary: true`).
+3. `search_memory` — Search Shared Memory (when enabled in allowlist).
+4. `search_knowledge` — Search Knowledge Library (when enabled in allowlist).
+5. `list_handoffs` — List project handoffs (defaults to `approved` only).
+6. `get_handoff` — Read one handoff package belonging to an allowlisted project.
 
-## Default Paths (Windows)
+Controlled write (opt-in only):
+7. `create_handoff` — Submit a handoff package (PRD/design/next action) into AI Nexus's **`pending` approval queue** (`mcp_handoffs`). Requires **both** `allowHandoffWrite: true` and the target project in `allowedProjectIds`. Never overwrites project context directly—the user reviews and approves or rejects it inside AI Nexus Settings.
 
-AI Nexus desktop stores both files inside Tauri's `AppConfig` directory:
+## Security Guarantees
 
-- Database: `%APPDATA%\org.ainexus.desktop\ai_nexus.db`
-- Allowlist: `%APPDATA%\org.ainexus.desktop\mcp-allowlist.json`
+- **Deny-by-default:** Missing/corrupt `mcp-allowlist.json` denies all access.
+- **No API keys:** Never queries `ai_connections` or OS Credential Manager / Keychain.
+- **Redaction & bounds:** Masks common token patterns (`sk-...`, `sk-ant-...`, `AIza...`, `ghp_...`, `xox...`, `AKIA...`) and caps output sizes.
+- **Audit log:** Every tool call and HTTP auth/origin rejection is appended to `mcp-audit.log.jsonl` (without logging Bearer tokens or raw secrets).
 
-You can configure the allowlist directly inside **AI Nexus → Settings → MCP Access (Read-Only)**.
+## Environment Overrides & CLI Flags
 
-You can also override paths with environment variables (`AI_NEXUS_DB_PATH`, `AI_NEXUS_ALLOWLIST_PATH`) or CLI flags (`--db`, `--allowlist`).
-
-## Setup Example (Claude Desktop)
-
-Add this to `%APPDATA%\Claude\claude_desktop_config.json` (replace `<REPO_PATH>` with your local folder, e.g. `D:\\ai-nexus-foundation\\ai-nexus`):
-
-```json
-{
-  "mcpServers": {
-    "ai-nexus": {
-      "command": "node",
-      "args": [
-        "<REPO_PATH>\\packages\\nexus-mcp\\src\\index.ts"
-      ]
-    }
-  }
-}
-```
-
-## Setup Example (Cursor)
-
-Add the same `ai-nexus` entry to `.cursor/mcp.json` or Cursor's global MCP settings.
-
-## Run Tests
-
-```bash
-cd packages/nexus-mcp
-npm test
-```
+- `AI_NEXUS_DB_PATH` / `--db <path>`
+- `AI_NEXUS_ALLOWLIST_PATH` / `--allowlist <path>`
+- `AI_NEXUS_AUDIT_LOG_PATH` / `--audit-log <path>`
+- `AI_NEXUS_HTTP_CONFIG_PATH` / `--http-config <path>`
+- `AI_NEXUS_MCP_PORT` / `--port <1024-65535>`

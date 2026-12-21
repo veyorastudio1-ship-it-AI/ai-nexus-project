@@ -1,17 +1,19 @@
 import fs from "node:fs";
 
 export interface McpAllowlist {
-  version: 1;
+  version: 1 | 2;
   allowSharedMemory: boolean;
   allowKnowledgeLibrary: boolean;
+  allowHandoffWrite: boolean;
   allowedProjectIds: string[];
 }
 
 export function createDenyAllAllowlist(): McpAllowlist {
   return {
-    version: 1,
+    version: 2,
     allowSharedMemory: false,
     allowKnowledgeLibrary: false,
+    allowHandoffWrite: false,
     allowedProjectIds: [],
   };
 }
@@ -52,9 +54,10 @@ export function loadAllowlist(allowlistPath: string): {
 
     return {
       allowlist: {
-        version: 1,
+        version: parsed.version === 1 ? 1 : 2,
         allowSharedMemory: parsed.allowSharedMemory === true,
         allowKnowledgeLibrary: parsed.allowKnowledgeLibrary === true,
+        allowHandoffWrite: parsed.allowHandoffWrite === true,
         allowedProjectIds,
       },
       configured: true,

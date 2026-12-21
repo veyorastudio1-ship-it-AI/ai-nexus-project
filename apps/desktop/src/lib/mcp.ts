@@ -4,6 +4,7 @@ export interface McpAllowlist {
   version: number;
   allowSharedMemory: boolean;
   allowKnowledgeLibrary: boolean;
+  allowHandoffWrite: boolean;
   allowedProjectIds: string[];
 }
 
@@ -11,15 +12,52 @@ export interface McpConfigPaths {
   configDir: string;
   dbPath: string;
   allowlistPath: string;
+  auditLogPath: string;
+  httpConfigPath: string;
+}
+
+export interface McpAuditEntry {
+  timestamp: string;
+  transport: string;
+  client: string;
+  tool: string;
+  outcome: string;
+  projectId?: string;
+  summary: string;
+}
+
+export interface McpHttpConfig {
+  version: number;
+  enabled: boolean;
+  port: number;
+  bearerToken: string;
+  allowedOrigins: string[];
 }
 
 export function createDefaultMcpAllowlist(): McpAllowlist {
   return {
-    version: 1,
+    version: 2,
     allowSharedMemory: false,
     allowKnowledgeLibrary: false,
+    allowHandoffWrite: false,
     allowedProjectIds: [],
   };
+}
+
+export function createDefaultMcpHttpConfig(): McpHttpConfig {
+  return {
+    version: 1,
+    enabled: false,
+    port: 39120,
+    bearerToken: "",
+    allowedOrigins: [],
+  };
+}
+
+export function generateBearerToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export async function getMcpConfigPaths(): Promise<McpConfigPaths> {
@@ -34,4 +72,22 @@ export async function saveMcpAllowlist(
   allowlist: McpAllowlist
 ): Promise<McpAllowlist> {
   return invoke<McpAllowlist>("save_mcp_allowlist", { allowlist });
+}
+
+export async function getMcpAuditLogs(limit = 50): Promise<McpAuditEntry[]> {
+  return invoke<McpAuditEntry[]>("get_mcp_audit_logs", { limit });
+}
+
+export async function clearMcpAuditLogs(): Promise<void> {
+  return invoke<void>("clear_mcp_audit_logs");
+}
+
+export async function getMcpHttpConfig(): Promise<McpHttpConfig> {
+  return invoke<McpHttpConfig>("get_mcp_http_config");
+}
+
+export async function saveMcpHttpConfig(
+  config: McpHttpConfig
+): Promise<McpHttpConfig> {
+  return invoke<McpHttpConfig>("save_mcp_http_config", { config });
 }
