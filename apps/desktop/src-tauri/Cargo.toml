@@ -1,6 +1,6 @@
 [package]
 name = "ai-nexus"
-version = "0.1.2"
+version = "0.2.0"
 description = "AI Nexus local-first desktop application"
 authors = ["D. Khairul Amar"]
 edition = "2021"
