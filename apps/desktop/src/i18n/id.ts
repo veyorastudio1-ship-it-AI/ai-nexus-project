@@ -276,6 +276,13 @@ const id: Record<keyof typeof en, string> = {
   "settings.mcp.httpSaveError": "Gagal menyimpan pengaturan HTTP. Pastikan port 1024-65535 dan token minimal 32 karakter saat aktif.",
   "settings.mcp.httpCommandNote": "Jalankan perintah ini secara manual saat ingin menyalakan server HTTP lokal. Selalu lapisi dengan tunnel HTTPS (Cloudflare Tunnel / ngrok) sebelum menghubungkan AI browser.",
   "settings.mcp.httpConfigPath": "File konfigurasi HTTP:",
+  "settings.mcp.externalAi": "AI Eksternal",
+  "settings.mcp.anyAi": "AI Mana Saja",
+  "settings.mcp.fieldObjective": "Tujuan:",
+  "settings.mcp.fieldInstructions": "Instruksi:",
+  "settings.mcp.fieldNextAction": "Langkah Berikutnya:",
+  "settings.mcp.httpToggleToken": "Tampilkan atau sembunyikan token",
+  "settings.mcp.httpTokenPlaceholder": "Minimal 32 karakter",
 };
 
 export default id;

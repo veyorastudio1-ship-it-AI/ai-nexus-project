@@ -2426,22 +2426,22 @@ async function handleToggleConnection(connection: AIConnection) {
                                 </span>
                               </div>
                               <div className="settings-mcp-handoff-meta">
-                                {projectLabel} • {handoff.source_ai || "External AI"} →{" "}
-                                {handoff.destination_ai || "Any AI"} • {handoff.created_at}
+                                {projectLabel} • {handoff.source_ai || t("settings.mcp.externalAi")} →{" "}
+                                {handoff.destination_ai || t("settings.mcp.anyAi")} • {handoff.created_at}
                               </div>
                               {handoff.objective && (
                                 <p className="settings-mcp-handoff-body">
-                                  <strong>Objective:</strong> {handoff.objective}
+                                  <strong>{t("settings.mcp.fieldObjective")}</strong> {handoff.objective}
                                 </p>
                               )}
                               {handoff.instructions && (
                                 <p className="settings-mcp-handoff-body">
-                                  <strong>Instructions:</strong> {handoff.instructions}
+                                  <strong>{t("settings.mcp.fieldInstructions")}</strong> {handoff.instructions}
                                 </p>
                               )}
                               {handoff.next_action && (
                                 <p className="settings-mcp-handoff-body">
-                                  <strong>Next Action:</strong> {handoff.next_action}
+                                  <strong>{t("settings.mcp.fieldNextAction")}</strong> {handoff.next_action}
                                 </p>
                               )}
                               <div className="settings-mcp-small-actions">
@@ -2589,13 +2589,13 @@ async function handleToggleConnection(connection: AIConnection) {
                                 bearerToken: event.target.value,
                               }))
                             }
-                            placeholder="min 32 characters"
+                            placeholder={t("settings.mcp.httpTokenPlaceholder")}
                           />
                           <button
                             type="button"
                             className="settings-mcp-mini-btn"
                             onClick={() => setMcpHttpShowToken((prev) => !prev)}
-                            aria-label="Toggle token visibility"
+                            aria-label={t("settings.mcp.httpToggleToken")}
                           >
                             {mcpHttpShowToken ? <EyeOff size={14} /> : <Eye size={14} />}
                           </button>

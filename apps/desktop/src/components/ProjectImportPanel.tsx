@@ -472,7 +472,7 @@ if (duplicatePaths.length > 0) {
               disabled={isReadingFiles || (!sourceName && !sourceContent && selectedFiles.length === 0)}
             >
               <Trash2 size={15} />
-              Clear
+              {tr("Clear", "Bersihkan")}
             </button>
 
             <button
@@ -511,7 +511,7 @@ if (duplicatePaths.length > 0) {
 
           <div className="project-import-preview-info">
             <div>
-              <span className="project-import-label">Candidates Found</span>
+              <span className="project-import-label">{tr("Candidates Found", "Kandidat Ditemukan")}</span>
               <strong>{contextCandidates.length}</strong>
             </div>
             <div>
@@ -682,7 +682,7 @@ if (duplicatePaths.length > 0) {
               onClick={() => setIntegrationPreview(false)}
               disabled={isApplyingContext}
             >
-              Cancel
+              {tr("Cancel", "Batal")}
             </button>
             <button
               type="button"

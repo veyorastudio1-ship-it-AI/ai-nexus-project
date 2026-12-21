@@ -274,6 +274,13 @@ const en = {
   "settings.mcp.httpSaveError": "Failed to save HTTP settings. Ensure port is 1024-65535 and token has at least 32 characters when enabled.",
   "settings.mcp.httpCommandNote": "Run this command manually when you want to start the local HTTP server. Keep it behind an HTTPS tunnel (Cloudflare Tunnel / ngrok) before connecting browser AI clients.",
   "settings.mcp.httpConfigPath": "HTTP config file:",
+  "settings.mcp.externalAi": "External AI",
+  "settings.mcp.anyAi": "Any AI",
+  "settings.mcp.fieldObjective": "Objective:",
+  "settings.mcp.fieldInstructions": "Instructions:",
+  "settings.mcp.fieldNextAction": "Next Action:",
+  "settings.mcp.httpToggleToken": "Toggle token visibility",
+  "settings.mcp.httpTokenPlaceholder": "Minimum 32 characters",
 } as const;
 
 export default en;
