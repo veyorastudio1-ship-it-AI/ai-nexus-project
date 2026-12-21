@@ -1,58 +1,74 @@
-﻿# AI Nexus
+# AI Nexus
 
 **Connect Knowledge. Empower Every AI.**
 
-AI Nexus is an open-source, local-first desktop application that helps users organize their knowledge, manage project context, and selectively provide relevant information to AI tools.
+AI Nexus is an open-source, local-first desktop workspace that organizes your projects, memory, and reference knowledge in SQLite and lets you selectively share context across AI tools — with no mandatory AI Nexus server or account.
 
-AI Nexus is designed to be AI-agnostic, user-controlled, and practical. It gives users a central place to manage context and reuse it across AI interactions without depending on a mandatory AI Nexus server or account.
-
----
-
-## Founder & Original Creator
-
-**D. Khairul Amar**
-
-AI Nexus was conceived, initiated, and originally developed by D. Khairul Amar.
-
-See [AUTHORS.md](AUTHORS.md) for project attribution.
+- **Website:** [https://ai-nexus-website.netlify.app/](https://ai-nexus-website.netlify.app/)
+- **Latest Release (Windows x64):** [Download v0.3.1 (`.exe` / `.msi`)](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/tag/v0.3.1)
+- **MCP Server:** [`packages/nexus-mcp`](packages/nexus-mcp/README.md) (read-only STDIO & opt-in local HTTP)
+- **License:** [Apache-2.0](LICENSE)
 
 ---
 
-## Project Status
+## At a Glance
 
-AI Nexus is an actively developed Windows-first desktop application.
+| Item | Details |
+|---|---|
+| Category | Local-first AI workspace, context management & MCP server |
+| Platform | Windows 10/11 (`x64`, signed NSIS `.exe` and `.msi` installers) |
+| Tech Stack | Tauri 2, React 19, TypeScript, SQLite, Node.js `>=22.5` (for `nexus-mcp`) |
+| Current Release | `v0.3.1` (includes signed in-app auto-updater) |
+| Data Storage | Local SQLite database on your device (no mandatory cloud) |
+| License | Apache License 2.0 |
+| Creator | D. Khairul Amar ([AUTHORS.md](AUTHORS.md)) |
 
-Core features have been implemented, and the project is progressing through validation, documentation, and release preparation.
+---
 
-The project is open source and intended to evolve through community feedback and contributions.
+## Download & Install (Windows)
+
+1. Open the [latest GitHub Release (`v0.3.1`)](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/latest).
+2. Download `AI.Nexus_0.3.1_x64-setup.exe` (recommended) or `AI.Nexus_0.3.1_x64_en-US.msi`.
+3. Install and launch **AI Nexus**.
+
+Future versions include **signed 1-click in-app updates** powered by `tauri-plugin-updater` and a signed `latest.json` release manifest, so you do not need to reinstall manually after `v0.3.0+`.
 
 ---
 
 ## Core Features
 
+### Plugin Hub & MCP Server (`nexus-mcp`)
+Dedicated **Plugin** sidebar hub to connect AI Nexus with MCP-compatible clients such as **Claude Desktop**, **Cursor**, and **VS Code**, plus quick handoff prompt copying for browser-based AI tools.
+
+The bundled zero-dependency [`nexus-mcp`](packages/nexus-mcp/README.md) server supports:
+- **Local STDIO (default)** — read-only SQLite access (`PRAGMA query_only = ON`) with a deny-by-default project allowlist (`mcp-allowlist.json`).
+- **Pending Handoff Queue** — external AI clients can submit structured handoffs via `create_handoff`, which wait in a `pending` queue until you explicitly approve or reject them inside AI Nexus (never overwrites project context directly).
+- **Append-Only Audit Log** — local `mcp-audit.log.jsonl` records allowed and denied MCP requests.
+- **Opt-In Local Streamable HTTP** — disabled by default; binds strictly to `127.0.0.1` with constant-time Bearer token checks, Origin allowlist, `application/json` validation, and a 256 KB body limit.
+
 ### AI Playground
 Work with connected AI providers through a unified workspace.
 
-### Project Hub
-Organize projects and maintain project-specific information in one place.
-
-### Project Context
-Store and manage project objectives, background information, and instructions to reduce repeated context preparation.
+### Project Hub & Project Context
+Organize projects and store objectives, background information, and instructions to reduce repeated context preparation.
 
 ### Shared Memory
-Maintain reusable facts, preferences, decisions, and information that may be relevant across projects and AI conversations.
+Maintain reusable facts, preferences, decisions, and information across projects and AI conversations.
 
 ### Knowledge Library
 Organize reference materials, technical documentation, notes, and other knowledge for future use.
 
 ### AI Connections
-Manage AI provider connections and their configuration.
+Manage AI provider connections and configuration locally.
 
 ### AI Bridge
-Prepare structured context packages to transfer work manually between different AI tools. AI Bridge helps continue a task across AI platforms without requiring an automated integration between them.
+Prepare structured context packages to transfer work between different AI platforms manually or through approved MCP handoffs.
 
 ### Project Import
-Import existing project information, review extracted context, and selectively organize information into Project Context.
+Import existing project information, review extracted context, and selectively organize it into Project Context.
+
+### Signed Auto-Updater
+Checks signed GitHub Release manifests (`latest.json`) and supports 1-click verified download, installation, and restart directly inside the app.
 
 ---
 
@@ -61,10 +77,26 @@ Import existing project information, review extracted context, and selectively o
 1. **Local-first** — User data is primarily managed locally.
 2. **User-controlled** — Users decide what information is stored and what context is shared.
 3. **AI-agnostic** — AI Nexus is not designed to depend on a single AI provider.
-4. **No mandatory central server** — Core local functionality should not require an AI Nexus account or server.
-5. **Transparency** — AI provider usage, API costs, and third-party requirements should not be hidden.
-6. **Privacy-conscious** — Data should not be transmitted without user awareness and authorization.
-7. **Non-destructive** — Project information and user knowledge should be handled carefully to reduce unintended data loss.
+4. **No mandatory central server** — Core local functionality does not require an AI Nexus account or server.
+5. **Transparency** — AI provider usage, API costs, and third-party requirements are not hidden.
+6. **Privacy-conscious** — Data is not transmitted without user awareness and authorization.
+7. **Non-destructive** — Project information and user knowledge are handled carefully to prevent unintended data loss.
+
+---
+
+## FAQ
+
+**Does AI Nexus require an account or cloud server?**
+No. Core features run locally on your Windows PC using SQLite, with no mandatory AI Nexus account or server.
+
+**Does `nexus-mcp` expose my API keys or private projects?**
+No. `nexus-mcp` is deny-by-default: it only exposes projects explicitly added to your allowlist, never returns API keys, and routes writes through a manual pending approval queue.
+
+**Is AI Nexus free and open source?**
+Yes. AI Nexus is licensed under the Apache License 2.0. You only pay third-party AI providers if you choose to connect your own API keys.
+
+**Which AI tools work with AI Nexus?**
+Any AI provider configured in AI Connections, any MCP client (Claude Desktop, Cursor, VS Code) via `nexus-mcp`, and any browser AI via AI Bridge / Quick Handoff Prompt copying.
 
 ---
 
@@ -80,9 +112,9 @@ User documentation is available in [`docs/user-guide/`](docs/user-guide/).
 | [FAQ & Troubleshooting](docs/user-guide/faq-troubleshooting.md) | Common questions and troubleshooting steps |
 
 Additional technical documentation:
-
 - [Architecture](docs/architecture.md)
 - [Security Baseline](docs/security-baseline.md)
+- [MCP Server (`nexus-mcp`)](packages/nexus-mcp/README.md)
 
 ---
 
@@ -90,31 +122,24 @@ Additional technical documentation:
 
 ### Prerequisites (Windows)
 
-- Node.js LTS and npm
+- Node.js LTS and npm (`>=22.5.0` for `packages/nexus-mcp`)
 - Rust stable toolchain
 - Microsoft C++ Build Tools (MSVC)
 - WebView2 Runtime
 
 See the official Tauri prerequisites:
-
 https://v2.tauri.app/start/prerequisites/
 
 ### Run AI Nexus locally
 
-Clone the repository:
-
 ```powershell
 git clone https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project.git
-cd ai-nexus/apps/desktop
+cd ai-nexus-project/apps/desktop
 npm install
 npm run tauri dev
 ```
 
-Replace `YOUR-USERNAME` with the repository owner's GitHub username.
-
 ### Build
-
-To build the Windows application:
 
 ```powershell
 cd apps/desktop
@@ -128,15 +153,16 @@ The first Rust build may take several minutes while dependencies are downloaded 
 ## Repository Structure
 
 ```text
-ai-nexus/
+ai-nexus-project/
 ├── apps/
-│   └── desktop/       Desktop application (Tauri + React + TypeScript)
-├── packages/          Shared packages
-├── docs/             Architecture, security, and user documentation
-├── AUTHORS.md        Project attribution
-├── CONTRIBUTING.md   Contribution guidelines
-├── NOTICE           Original project notice
-├── LICENSE          Apache License 2.0
+│   └── desktop/        Desktop application (Tauri 2 + React + TypeScript)
+├── packages/
+│   └── nexus-mcp/      Zero-dependency MCP server (STDIO + opt-in local HTTP)
+├── docs/               Architecture, security, and user documentation
+├── AUTHORS.md          Project attribution
+├── CONTRIBUTING.md     Contribution guidelines
+├── NOTICE              Original project notice
+├── LICENSE             Apache License 2.0
 └── README.md
 ```
 
@@ -144,25 +170,34 @@ ai-nexus/
 
 ## Roadmap
 
-AI Nexus is evolving toward a more complete local-first knowledge and AI context management platform.
+### Completed (`v0.3.1`)
+- Local-first desktop workspace (AI Playground, Project Hub, Shared Memory, Knowledge Library, AI Bridge, Project Import)
+- Dedicated **Plugin** hub page in sidebar
+- Zero-dependency `nexus-mcp` server (read-only STDIO, pending handoff approval queue, audit log, opt-in local HTTP)
+- Signed Tauri 2 auto-updater with GitHub Releases `latest.json`
 
-Future development may include:
-
-- Further stability, reliability, and usability improvements
-- Expanded testing and validation
-- Improved knowledge and context management
-- Additional AI provider support
-- Broader platform support
-- Community-driven feature development
+### Planned
+- Publish `nexus-mcp` to npm and the Official MCP Registry
+- Website SEO/GEO metadata update (`sitemap.xml`, `robots.txt`, `llms.txt`, JSON-LD)
+- Expanded validation with external MCP clients and broader platform support
+- Optional future considerations: live SQLite encryption (SQLCipher), Windows OV/EV code signing, and hosted remote MCP with OAuth 2.1
 
 Roadmap priorities may change as development progresses and community feedback is received.
+
+---
+
+## Founder & Original Creator
+
+**D. Khairul Amar**
+
+AI Nexus was conceived, initiated, and originally developed by D. Khairul Amar.
+See [AUTHORS.md](AUTHORS.md) for project attribution.
 
 ---
 
 ## Contributing
 
 Contributions, bug reports, feedback, and suggestions are welcome.
-
 Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes.
 
 ---
@@ -170,7 +205,6 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes.
 ## License
 
 AI Nexus is licensed under the **Apache License 2.0**.
-
 See [LICENSE](LICENSE) for the full license text.
 
 ---
