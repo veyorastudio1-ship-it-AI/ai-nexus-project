@@ -1,6 +1,43 @@
-# nexus-mcp
+# ai-nexus-mcp
 
-Zero-dependency MCP server for **AI Nexus** using Node.js 22+/24+ built-in `node:sqlite`, `node:http`, and `node:crypto`.
+Zero-dependency MCP server for **[AI Nexus](https://ai-nexus-website.netlify.app/)** using Node.js 22+/24+ built-in `node:sqlite`, `node:http`, and `node:crypto`.
+
+- **Desktop App:** [AI Nexus (Windows x64)](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/latest)
+- **Source Code:** [`packages/nexus-mcp`](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/tree/main/packages/nexus-mcp)
+- **MCP Registry Name:** `io.github.veyorastudio1-ship-it-AI/ai-nexus-mcp`
+- **License:** Apache-2.0
+
+## Quick Start (npm / npx)
+
+Requires **Node.js `>=22.5.0`** (build requires `>=22.6.0`) and **AI Nexus** installed with at least one project enabled in **Plugin → Izin**.
+
+```json
+{
+  "mcpServers": {
+    "ai-nexus": {
+      "command": "npx",
+      "args": ["-y", "ai-nexus-mcp"]
+    }
+  }
+}
+```
+
+Use this snippet in **Claude Desktop** (`claude_desktop_config.json`), **Cursor** (`.cursor/mcp.json`), or adapt the `command`/`args` for **VS Code** MCP settings.
+
+To run the opt-in local HTTP server via `npx`:
+
+```bash
+npx -y --package=ai-nexus-mcp ai-nexus-mcp-http
+```
+
+## Build & Verify From Source
+
+```bash
+npm run build
+npm test
+```
+
+Running from source without building is also supported on Node.js 22.5+ (`npm start` / `npm run start:http`).
 
 ## Modes
 

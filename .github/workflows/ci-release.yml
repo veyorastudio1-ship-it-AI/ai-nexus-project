@@ -34,9 +34,11 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Run nexus-mcp tests
+      - name: Build and test nexus-mcp
         working-directory: packages/nexus-mcp
-        run: npm test
+        run: |
+          npm run build
+          npm test
 
       - name: Type-check and build frontend
         run: npm run build

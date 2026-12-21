@@ -1,16 +1,50 @@
 {
-  "name": "nexus-mcp",
-  "version": "0.2.0",
-  "private": true,
-  "description": "STDIO and opt-in local Streamable HTTP MCP server for AI Nexus with allowlist, pending handoff queue, and audit logging",
+  "name": "ai-nexus-mcp",
+  "version": "0.3.1",
+  "mcpName": "io.github.veyorastudio1-ship-it-AI/ai-nexus-mcp",
+  "description": "Local-first MCP server for AI Nexus with allowlist, pending handoff queue, and audit logging.",
   "type": "module",
+  "license": "Apache-2.0",
+  "author": "D. Khairul Amar",
+  "homepage": "https://ai-nexus-website.netlify.app/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project.git",
+    "directory": "packages/nexus-mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-nexus",
+    "local-first",
+    "sqlite",
+    "claude",
+    "cursor",
+    "vscode",
+    "stdio"
+  ],
   "engines": {
     "node": ">=22.5.0"
   },
   "bin": {
-    "nexus-mcp": "./src/index.ts"
+    "ai-nexus-mcp": "./dist/index.js",
+    "ai-nexus-mcp-http": "./dist/http.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "server.json"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepublishOnly": "npm run build && npm test",
     "start": "node src/index.ts",
     "start:http": "node src/http.ts",
     "test": "node scripts/test-mcp.ts"

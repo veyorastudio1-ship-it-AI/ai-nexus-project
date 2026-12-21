@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.veyorastudio1-ship-it-AI/ai-nexus-mcp",
+  "title": "AI Nexus MCP",
+  "description": "Local-first MCP server for AI Nexus with allowlist, pending handoff queue, and audit logging.",
+  "version": "0.3.1",
+  "websiteUrl": "https://ai-nexus-website.netlify.app/",
+  "repository": {
+    "url": "https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project",
+    "source": "github",
+    "subfolder": "packages/nexus-mcp"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "ai-nexus-mcp",
+      "version": "0.3.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

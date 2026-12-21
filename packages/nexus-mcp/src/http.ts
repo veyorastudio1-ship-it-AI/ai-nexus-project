@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 import { loadAllowlist } from "./allowlist.ts";
@@ -279,7 +280,17 @@ function parseHttpCliFlags(argv: string[]): HttpServerOptions {
   return opts;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(entry)).href;
+  } catch {
+    return import.meta.url === pathToFileURL(entry).href;
+  }
+}
+
+if (isMainModule()) {
   const argv = process.argv.slice(2);
   const paths = resolveNexusPaths(argv);
   const cli = parseHttpCliFlags(argv);
