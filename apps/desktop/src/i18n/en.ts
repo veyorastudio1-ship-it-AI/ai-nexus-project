@@ -281,6 +281,16 @@ const en = {
   "settings.mcp.fieldNextAction": "Next Action:",
   "settings.mcp.httpToggleToken": "Toggle token visibility",
   "settings.mcp.httpTokenPlaceholder": "Minimum 32 characters",
+  "settings.updater.title": "App Updates",
+  "settings.updater.description": "Check for signed updates published on GitHub Releases and install them directly without uninstalling manually.",
+  "settings.updater.currentVersion": "Current version:",
+  "settings.updater.check": "Check for Updates",
+  "settings.updater.checking": "Checking...",
+  "settings.updater.upToDate": "You are already on the latest version.",
+  "settings.updater.available": "New version available:",
+  "settings.updater.install": "Download & Install",
+  "settings.updater.installing": "Installing update...",
+  "settings.updater.error": "Failed to check or install update. Make sure you are online and the latest GitHub Release includes a signed latest.json.",
 } as const;
 
 export default en;

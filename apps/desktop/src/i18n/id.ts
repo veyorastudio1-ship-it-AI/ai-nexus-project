@@ -283,6 +283,16 @@ const id: Record<keyof typeof en, string> = {
   "settings.mcp.fieldNextAction": "Langkah Berikutnya:",
   "settings.mcp.httpToggleToken": "Tampilkan atau sembunyikan token",
   "settings.mcp.httpTokenPlaceholder": "Minimal 32 karakter",
+  "settings.updater.title": "Pembaruan Aplikasi",
+  "settings.updater.description": "Periksa pembaruan bertanda tangan dari GitHub Releases dan pasang langsung tanpa perlu uninstall manual.",
+  "settings.updater.currentVersion": "Versi saat ini:",
+  "settings.updater.check": "Periksa Pembaruan",
+  "settings.updater.checking": "Memeriksa...",
+  "settings.updater.upToDate": "Aplikasi sudah menggunakan versi terbaru.",
+  "settings.updater.available": "Versi baru tersedia:",
+  "settings.updater.install": "Unduh & Pasang",
+  "settings.updater.installing": "Memasang pembaruan...",
+  "settings.updater.error": "Gagal memeriksa atau memasang pembaruan. Pastikan terhubung internet dan Release terbaru di GitHub sudah memiliki latest.json bertanda tangan.",
 };
 
 export default id;

@@ -23,18 +23,30 @@
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data:; style-src 'self'; font-src 'self' data:"
     }
   },
- "bundle": {
-  "active": true,
-  "targets": [
-    "nsis",
-    "msi"
-  ],
-  "icon": [
-    "icons/32x32.png",
-    "icons/128x128.png",
-    "icons/128x128@2x.png",
-    "icons/icon.icns",
-    "icons/icon.ico"
-  ]
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENGNTk3NzYwREQ4NzdCQ0IKUldUTGU0ZmRZSGRaei9pU1VmL3lZamV0QXpabHFvVEVBUkI3YlpmaDg1cEEybTR2d0pDMXNxNDIK",
+      "endpoints": [
+        "https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

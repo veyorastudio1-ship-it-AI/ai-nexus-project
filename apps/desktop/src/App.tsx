@@ -87,7 +87,13 @@ import {
   type AIConnection,
 } from "./lib/database";
 
+import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  checkForAppUpdate,
+  downloadAndInstallAppUpdate,
+  type AvailableUpdate,
+} from "./lib/updater";
 import { routeAIRequest } from "./lib/aiRouter";
 import { testAIConnection } from "./lib/ai";
 import { PROVIDER_PRESETS, getProviderPreset, validateProviderBaseUrl } from "./lib/providers";
@@ -186,6 +192,46 @@ export default function App() {
   const [mcpHttpMessage, setMcpHttpMessage] = useState("");
   const [mcpHttpError, setMcpHttpError] = useState("");
   const [mcpAuditMessage, setMcpAuditMessage] = useState("");
+  const [appVersion, setAppVersion] = useState("");
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [updateStatusMessage, setUpdateStatusMessage] = useState("");
+  const [updateError, setUpdateError] = useState("");
+
+  async function handleCheckForUpdates() {
+    setUpdateChecking(true);
+    setUpdateStatusMessage("");
+    setUpdateError("");
+    try {
+      const found = await checkForAppUpdate();
+      setAvailableUpdate(found);
+      if (!found) {
+        setUpdateStatusMessage(t("settings.updater.upToDate"));
+      }
+    } catch (error) {
+      console.error("Failed to check for updates:", error);
+      setUpdateError(t("settings.updater.error"));
+    } finally {
+      setUpdateChecking(false);
+    }
+  }
+
+  async function handleInstallUpdate() {
+    if (!availableUpdate) return;
+    setUpdateInstalling(true);
+    setUpdateError("");
+    setUpdateProgress(0);
+    try {
+      await downloadAndInstallAppUpdate(availableUpdate, (pct) => setUpdateProgress(pct));
+    } catch (error) {
+      console.error("Failed to install update:", error);
+      setUpdateError(t("settings.updater.error"));
+      setUpdateInstalling(false);
+      setUpdateProgress(null);
+    }
+  }
 
   async function refreshMcpActivity() {
     try {
@@ -568,9 +614,25 @@ export default function App() {
     }
 
     initialize();
+    getVersion()
+      .then((ver) => {
+        if (mounted) setAppVersion(ver);
+      })
+      .catch(() => {});
+
+    const timer = window.setTimeout(() => {
+      checkForAppUpdate()
+        .then((found) => {
+          if (mounted && found) setAvailableUpdate(found);
+        })
+        .catch(() => {
+          // Silent background check so offline users are never interrupted.
+        });
+    }, 5000);
 
     return () => {
       mounted = false;
+      window.clearTimeout(timer);
     };
   }, []);
 
@@ -1212,6 +1274,26 @@ async function handleToggleConnection(connection: AIConnection) {
         </header>
 
         <div className="content">
+          {availableUpdate && active !== "settings" && (
+            <div className="update-banner" role="status">
+              <span>
+                {t("settings.updater.available")} <strong>v{availableUpdate.version}</strong>
+              </span>
+              <button
+                type="button"
+                className="settings-mcp-mini-btn primary"
+                disabled={updateInstalling}
+                onClick={() => void handleInstallUpdate()}
+              >
+                <Download size={13} />
+                {updateInstalling
+                  ? updateProgress !== null
+                    ? `${t("settings.updater.installing")} (${updateProgress}%)`
+                    : t("settings.updater.installing")
+                  : t("settings.updater.install")}
+              </button>
+            </div>
+          )}
           {active !== "transfers" && (
             <>
           <div className="eyebrow">{t("overview.tagline")}</div>
@@ -2655,6 +2737,69 @@ async function handleToggleConnection(connection: AIConnection) {
                     <pre className="settings-mcp-config">{`Endpoint: http://127.0.0.1:${mcpHttpConfig.port}/mcp\nStart:    npm --prefix <REPO_PATH>\\packages\\nexus-mcp run start:http`}</pre>
                     <p>{t("settings.mcp.httpCommandNote")}</p>
                   </div>
+                </div>
+
+                <div className="settings-updater-section">
+                  <h3>{t("settings.updater.title")}</h3>
+                  <p>{t("settings.updater.description")}</p>
+                  {appVersion && (
+                    <div className="settings-mcp-meta">
+                      <strong>{t("settings.updater.currentVersion")}</strong>{" "}
+                      <span>v{appVersion}</span>
+                    </div>
+                  )}
+                  <div className="settings-backup-actions">
+                    <button
+                      type="button"
+                      className="settings-backup-button"
+                      disabled={updateChecking || updateInstalling}
+                      onClick={() => void handleCheckForUpdates()}
+                    >
+                      <RefreshCw size={15} />
+                      {updateChecking
+                        ? t("settings.updater.checking")
+                        : t("settings.updater.check")}
+                    </button>
+                  </div>
+                  {updateStatusMessage && (
+                    <p className="memory-success" role="status">{updateStatusMessage}</p>
+                  )}
+                  {updateError && (
+                    <div className="playground-error" role="alert">{updateError}</div>
+                  )}
+                  {availableUpdate && (
+                    <div className="settings-updater-card">
+                      <strong>
+                        {t("settings.updater.available")} v{availableUpdate.version}
+                      </strong>
+                      {availableUpdate.body && (
+                        <p className="settings-updater-notes">{availableUpdate.body}</p>
+                      )}
+                      {updateInstalling && updateProgress !== null && (
+                        <progress
+                          className="settings-updater-progress"
+                          max={100}
+                          value={updateProgress}
+                          aria-label="Download progress"
+                        />
+                      )}
+                      <div className="settings-backup-actions">
+                        <button
+                          type="button"
+                          className="settings-backup-button primary"
+                          disabled={updateInstalling}
+                          onClick={() => void handleInstallUpdate()}
+                        >
+                          <Download size={15} />
+                          {updateInstalling
+                            ? updateProgress !== null
+                              ? `${t("settings.updater.installing")} (${updateProgress}%)`
+                              : t("settings.updater.installing")
+                            : t("settings.updater.install")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {languageError && (
