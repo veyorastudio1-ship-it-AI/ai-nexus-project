@@ -2814,3 +2814,250 @@ footer{border-top:1px solid #202a3e;padding:17px 42px;color:#62718a;font-size:8p
   color: #e2e8f0;
   font-size: 13px;
 }
+
+
+/* Plugin Hub Page */
+.plugin-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.plugin-hub-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.plugin-hub-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #60a5fa;
+  margin-bottom: 6px;
+}
+
+.plugin-hub-header h1 {
+  margin: 0;
+  font-size: 28px;
+  color: #f8fafc;
+}
+
+.plugin-hub-header p {
+  margin: 6px 0 0;
+  max-width: 640px;
+  font-size: 13.5px;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+.plugin-hub-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.plugin-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid #22304a;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.plugin-stat-chip strong {
+  color: #f8fafc;
+}
+
+.plugin-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #1e293b;
+  padding-bottom: 10px;
+}
+
+.plugin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.plugin-tab:hover {
+  color: #f1f5f9;
+  background: #111a2e;
+}
+
+.plugin-tab.active {
+  color: #f8fafc;
+  background: #16233b;
+  border-color: #2b4370;
+}
+
+.plugin-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.plugin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.plugin-card-surface {
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid #1f2b42;
+  background: #0b1222;
+}
+
+.plugin-card-surface h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #f8fafc;
+}
+
+.plugin-card-surface p {
+  margin: 0;
+  font-size: 13px;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+.plugin-connector-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 14px;
+}
+
+.plugin-connector-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid #1f2b42;
+  background: #0b1222;
+}
+
+.plugin-connector-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plugin-connector-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.plugin-connector-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #f8fafc;
+}
+
+.plugin-connector-head small {
+  color: #64748b;
+  font-size: 11.5px;
+}
+
+.plugin-connector-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(59, 130, 246, 0.14);
+  color: #60a5fa;
+  flex-shrink: 0;
+}
+
+.plugin-connector-card p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+  line-height: 1.5;
+  flex: 1;
+}
+
+.plugin-connector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plugin-quick-handoff {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid #233861;
+  background: #0f1830;
+}
+
+.plugin-quick-handoff h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  color: #f8fafc;
+}
+
+.plugin-quick-handoff p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.plugin-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.plugin-quick-row select {
+  flex: 1 1 240px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid #2b3e63;
+  background: #070b16;
+  color: #f1f5f9;
+  font-size: 13px;
+}
+
+.plugin-footnote {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
