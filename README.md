@@ -210,3 +210,5 @@ See [LICENSE](LICENSE) for the full license text.
 ---
 
 **AI Nexus — Connect Knowledge. Empower Every AI.**
+
+[![AI Nexus MCP server](https://glama.ai/mcp/servers/veyorastudio1-ship-it-AI/ai-nexus-project/badges/score.svg)](https://glama.ai/mcp/servers/veyorastudio1-ship-it-AI/ai-nexus-project)
