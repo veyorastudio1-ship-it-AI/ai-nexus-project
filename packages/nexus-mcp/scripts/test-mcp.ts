@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -355,9 +358,9 @@ try {
   try {
     const health = await fetch(`${baseUrl}/health`);
     assert.equal(health.status, 200);
-    const healthBody = (await health.json()) as { ok: boolean; handoffWriteEnabled: boolean };
+    const healthBody = (await health.json()) as Record<string, unknown>;
     assert.equal(healthBody.ok, true);
-    assert.equal(healthBody.handoffWriteEnabled, true);
+    assert.equal("handoffWriteEnabled" in healthBody, false);
 
     const noAuth = await fetch(`${baseUrl}/mcp`, {
       method: "POST",
@@ -409,12 +412,79 @@ try {
     const auditAfterHttp = fs.readFileSync(auditLogPath, "utf8");
     assert.ok(!auditAfterHttp.includes(token));
     assert.ok(auditAfterHttp.includes('"transport":"http"'));
-    console.log("PASS 6: HTTP Streamable MCP (auth 401, origin 403, content-type 415, tool 200, token not logged)");
+    // Verify spoofed Host header is rejected on loopback HTTP server
+    const badHostStatus = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: "127.0.0.1",
+          port: Number(new URL(baseUrl).port),
+          path: "/health",
+          method: "GET",
+          headers: { Host: "evil.example" },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        }
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(badHostStatus, 403);
+
+    console.log("PASS 6: HTTP Streamable MCP (auth 401, origin 403, host 403, content-type 415, minimal /health, tool 200, token not logged)");
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  console.log("\nALL 6 nexus-mcp Phase 2 & 3 tests passed.");
+  // Test 7: Standalone STDIO child process against WAL SQLite DB with no desktop app running
+  const stdioInput = [
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 101,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "AppClosedClient", version: "1.0" } },
+    }),
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 102,
+      method: "tools/call",
+      params: { name: "list_projects", arguments: {} },
+    }),
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 103,
+      method: "tools/call",
+      params: {
+        name: "create_handoff",
+        arguments: {
+          projectId: "proj-allowed",
+          title: "Offline handoff check",
+          nextAction: "Review inside AI Nexus",
+        },
+      },
+    }),
+  ].join("\n") + "\n";
+
+  const standalone = spawnSync(
+    process.execPath,
+    ["src/index.ts", "--db", dbPath, "--allowlist", allowlistPath, "--audit-log", auditLogPath],
+    {
+      input: stdioInput,
+      encoding: "utf8",
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
+    }
+  );
+  assert.equal(standalone.status, 0, standalone.stderr);
+  const lines = standalone.stdout.trim().split(/\r?\n/).map((ln) => JSON.parse(ln) as RpcResp);
+  assert.equal(lines.length, 3);
+  const projResult = JSON.parse(lines[1].result?.content?.[0].text ?? "{}");
+  assert.equal(projResult.projects.length, 1);
+  const handoffResult = JSON.parse(lines[2].result?.content?.[0].text ?? "{}");
+  assert.equal(handoffResult.status, "pending");
+  console.log("PASS 7: Standalone STDIO child process works with AI Nexus desktop closed (WAL SQLite + pending handoff)");
+
+  console.log("\nALL 7 nexus-mcp Phase 2 & 3 tests passed.");
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

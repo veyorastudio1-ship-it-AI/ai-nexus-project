@@ -3,7 +3,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
-import { loadAllowlist } from "./allowlist.ts";
 import { appendAuditLog } from "./audit.ts";
 import {
   MIN_BEARER_TOKEN_LENGTH,
@@ -16,6 +15,16 @@ import { handleJsonRpcMessage, type JsonRpcRequest, type JsonRpcResponse } from 
 
 const MAX_BODY_BYTES = 256 * 1024; // 256 KB
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (trimmed.startsWith("[::1]")) {
+    return trimmed === "[::1]" || /^\[::1\]:\d+$/.test(trimmed);
+  }
+  const hostname = trimmed.split(":")[0];
+  return hostname === "127.0.0.1" || hostname === "localhost";
+}
 
 function safeCompareToken(provided: string, expected: string): boolean {
   const a = Buffer.from(provided, "utf8");
@@ -81,6 +90,18 @@ export function createMcpHttpServer(paths: ResolvedNexusPaths, options: HttpServ
   const server = http.createServer(async (req, res) => {
     const method = req.method || "GET";
     const url = (req.url || "/").split("?")[0];
+    if (!options.allowRemoteBind && !isLoopbackHostHeader(typeof req.headers.host === "string" ? req.headers.host : undefined)) {
+      appendAuditLog(paths.auditLogPath, {
+        transport: "http",
+        client: String(req.headers.host || "unknown-host"),
+        tool: "http:host",
+        outcome: "denied",
+        summary: "Blocked unexpected Host header on loopback HTTP server",
+      });
+      sendJson(res, 403, { error: "Host not allowed." });
+      return;
+    }
+
     const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
 
     const { config, error: cfgError } = loadHttpConfig(paths.httpConfigPath);
@@ -116,7 +137,6 @@ export function createMcpHttpServer(paths: ResolvedNexusPaths, options: HttpServ
     }
 
     if (method === "GET" && url === "/health") {
-      const { allowlist } = loadAllowlist(paths.allowlistPath);
       sendJson(
         res,
         200,
@@ -124,7 +144,6 @@ export function createMcpHttpServer(paths: ResolvedNexusPaths, options: HttpServ
           ok: true,
           transport: "http",
           enabled: options.ignoreEnabledFlag ? true : config.enabled,
-          handoffWriteEnabled: allowlist.allowHandoffWrite,
         },
         corsHeaders
       );
@@ -324,7 +343,7 @@ if (isMainModule()) {
   }
 
   const port = cli.port || (process.env.AI_NEXUS_MCP_PORT ? sanitizePort(process.env.AI_NEXUS_MCP_PORT) : config.port);
-  const server = createMcpHttpServer(paths);
+  const server = createMcpHttpServer(paths, { allowRemoteBind: cli.allowRemoteBind });
   server.listen(port, host, () => {
     process.stderr.write(
       `[nexus-mcp-http] listening on http://${host}:${port}/mcp (Bearer auth required, db=${paths.dbPath})\n`

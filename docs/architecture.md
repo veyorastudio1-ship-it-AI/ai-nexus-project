@@ -1,51 +1,59 @@
-# AI Nexus — Initial Architecture
+# AI Nexus — Architecture (`v0.3.1`)
 
 ## Goals
 
 - Windows-first desktop experience.
-- Local-first data ownership.
-- No mandatory AI Nexus cloud account or hosted backend.
-- Integrations are modular and opt-in.
-- Cross-platform expansion without coupling the core data model to Windows UI code.
+- Local-first data ownership with no mandatory AI Nexus cloud account or backend.
+- Modular, opt-in integrations controlled by the user.
+- Cross-platform-friendly data model decoupled from provider-specific logic.
 
-## Planned components
+## Implemented Components (`v0.3.1`)
 
-### Desktop shell (`apps/desktop`)
+### Desktop Application (`apps/desktop`)
+Tauri 2 desktop shell with a React 19 + TypeScript user interface. Provides:
+- **Project Hub & Project Context** — objectives, background, and reusable instructions per project.
+- **Shared Memory & Knowledge Library** — reusable facts, notes, and technical references.
+- **AI Playground & AI Connections** — unified local workspace for user-configured AI providers (API keys stored via OS keyring, outbound requests routed through Rust backend proxy).
+- **AI Bridge & Project Import** — structured context packages for moving work across AI tools.
+- **Plugin Hub** — dedicated sidebar page for configuring MCP clients (`Claude Desktop`, `Cursor`, `VS Code`, local HTTP), copying Quick Handoff Prompts for browser AI tools, managing the project allowlist, reviewing pending handoffs, and inspecting local audit logs.
+- **Signed Auto-Updater** — verifies signed GitHub Release manifests (`latest.json`) via `tauri-plugin-updater` and `tauri-plugin-process`.
 
-Tauri desktop shell with a React user interface. The shell is responsible for presenting local settings and invoking narrowly scoped native capabilities.
+### Local Storage (SQLite)
+Local SQLite database (`ai_nexus.db`) stored inside the OS app data directory (`%APPDATA%\org.ainexus.desktop\` on Windows). Configured with `PRAGMA journal_mode = WAL` and `busy_timeout` so the MCP server can safely access the database even when the desktop window is closed.
 
-### Nexus Core (`packages/nexus-core`, planned)
+### Permission & Audit Layer
+Deny-by-default permissions persisted in `mcp-allowlist.json`:
+- Explicit project allowlist (`allowedProjectIds`).
+- Separate opt-in flags for Shared Memory, Knowledge Library, and Handoff Writes (`allowHandoffWrite`).
+- Append-only local audit log (`mcp-audit.log.jsonl`) recording transport, client, tool, outcome, and redacted summary with automatic size rotation.
 
-Owns the domain model for memories, documents, collections, tags, and provenance. It should not depend on any particular AI vendor.
+### MCP Server (`packages/nexus-mcp`)
+Zero-dependency Node.js (`>=22.5.0`) MCP server packaged as `ai-nexus-mcp` (source in `src/*.ts`, built to `dist/*.js` via `npm run build`). Supports:
+- **Local STDIO (default)** — spawned directly by MCP clients (`Claude Desktop`, `Cursor`, `VS Code`). Continues working when the AI Nexus desktop window is closed.
+- **Local Streamable HTTP (opt-in)** — disabled by default; binds strictly to `127.0.0.1` (default port `39120`), enforces constant-time Bearer token authentication, `Origin` allowlist, loopback `Host` header validation, `application/json`, and a 256 KB body limit.
+- **Read-only tools** — `list_projects`, `get_project_context`, `search_memory`, `search_knowledge`, `list_handoffs`, and `get_handoff` open SQLite with `{ readOnly: true }` and `PRAGMA query_only = ON`.
+- **Controlled write tool** — `create_handoff` writes only to the `mcp_handoffs` **`pending` approval queue** and never overwrites `project_contexts` directly.
 
-### Local storage (planned)
+## Future / Planned Modular Refactors
 
-SQLite is the proposed local database. Files should be stored in a managed local directory, with metadata in SQLite. Encryption-at-rest and backup behavior must be designed before sensitive data is stored.
+- **`packages/nexus-core` (planned)** — extract shared domain models out of `apps/desktop`.
+- **`packages/nexus-permissions` (planned)** — extract shared permission/allowlist policy module across desktop and MCP server.
+- **`packages/nexus-connectors` (planned)** — standalone documented adapters for additional AI platforms.
+- **Encryption-at-rest for SQLite (planned)** — evaluate SQLCipher migration for full database file encryption.
+- **Windows code signing & hosted remote MCP with OAuth 2.1 (planned)** — long-term distribution and browser-connector roadmap items.
 
-### Permission layer (`packages/nexus-permissions`, planned)
+## Data Flow
 
-Each connector receives only explicitly granted capabilities. Default access is denied. Permissions should be revocable and auditable.
+1. The user creates or imports project context, memory, or knowledge inside **AI Nexus**.
+2. Data is stored locally in `ai_nexus.db` (SQLite WAL).
+3. The user explicitly enables selected projects and capabilities in **Plugin → Izin** (`mcp-allowlist.json`).
+4. An MCP client calls `packages/nexus-mcp` (`STDIO` or opt-in local `HTTP`) — works even when the AI Nexus desktop window is closed.
+5. `nexus-mcp` checks the allowlist, executes parameterized SQL queries, redacts known token patterns, returns only permitted data, and appends a sanitized entry to `mcp-audit.log.jsonl`.
+6. Any `create_handoff` submission lands in the `pending` queue (`mcp_handoffs`) until the user explicitly approves or rejects it inside AI Nexus.
 
-### MCP server (`packages/nexus-mcp`, planned)
-
-Expose a small, documented set of tools/resources to MCP-compatible clients. Start with read-only access. Any write capability must require explicit user authorization and clear confirmation.
-
-### Connectors (`packages/nexus-connectors`, planned)
-
-Each AI platform gets a separate adapter based only on that platform's documented and supported integration method. Compatibility must be verified individually; no universal compatibility is assumed.
-
-## Data flow
-
-1. The user imports or creates information in the local app.
-2. Nexus Core stores it locally.
-3. The user grants a connector access to selected collections or items.
-4. A compatible AI client requests permitted context through the connector.
-5. Nexus checks permissions and returns only the authorized data.
-6. Access events are recorded locally where practical.
-
-## Explicit non-goals
+## Explicit Non-Goals
 
 - Silently reading consumer AI chat histories.
 - Bypassing vendor access controls or terms.
 - Sending user data to a central AI Nexus server by default.
-- Treating an AI consumer subscription as equivalent to API access.
+- Treating a consumer AI web subscription as equivalent to API access.
