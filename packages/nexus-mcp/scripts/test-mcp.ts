@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
@@ -484,7 +485,244 @@ try {
   assert.equal(handoffResult.status, "pending");
   console.log("PASS 7: Standalone STDIO child process works with AI Nexus desktop closed (WAL SQLite + pending handoff)");
 
-  console.log("\nALL 7 nexus-mcp Phase 2 & 3 tests passed.");
+  // Test 8: Full local OAuth 2.1 + PKCE (S256) + Dynamic Client Registration flow
+  const oauthServer = createMcpHttpServer(
+    {
+      configDir: tmpDir,
+      dbPath,
+      allowlistPath,
+      auditLogPath,
+      httpConfigPath,
+    },
+    { ignoreEnabledFlag: true, publicUrl: "https://nexus-test.trycloudflare.com" }
+  );
+  await new Promise<void>((resolve) => oauthServer.listen(0, "127.0.0.1", () => resolve()));
+  const oauthAddr = oauthServer.address();
+  assert.ok(oauthAddr && typeof oauthAddr === "object");
+  const oauthBase = `http://127.0.0.1:${oauthAddr.port}`;
+
+  try {
+    // 8a. 401 includes WWW-Authenticate resource_metadata
+    const unauth = await fetch(`${oauthBase}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    assert.equal(unauth.status, 401);
+    const wwwAuth = unauth.headers.get("www-authenticate") || "";
+    assert.ok(wwwAuth.includes("https://nexus-test.trycloudflare.com/.well-known/oauth-protected-resource"));
+
+    // 8b. Discovery metadata
+    const prMeta = (await (await fetch(`${oauthBase}/.well-known/oauth-protected-resource`)).json()) as {
+      resource: string;
+      authorization_servers: string[];
+    };
+    assert.equal(prMeta.resource, "https://nexus-test.trycloudflare.com/mcp");
+    assert.deepEqual(prMeta.authorization_servers, ["https://nexus-test.trycloudflare.com"]);
+
+    const asMeta = (await (await fetch(`${oauthBase}/.well-known/oauth-authorization-server`)).json()) as {
+      authorization_endpoint: string;
+      token_endpoint: string;
+      registration_endpoint: string;
+      code_challenge_methods_supported: string[];
+    };
+    assert.equal(asMeta.authorization_endpoint, "https://nexus-test.trycloudflare.com/oauth/authorize");
+    assert.ok(asMeta.code_challenge_methods_supported.includes("S256"));
+
+    // 8c. Reject unsafe redirect URI in DCR
+    const badDcr = await fetch(`${oauthBase}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_name: "Bad", redirect_uris: ["javascript:alert(1)"] }),
+    });
+    assert.equal(badDcr.status, 400);
+
+    // 8d. Valid DCR (include HTML chars in client_name to verify escaping)
+    const dcrRes = await fetch(`${oauthBase}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "ChatGPT <script>alert(1)</script>",
+        redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      }),
+    });
+    assert.equal(dcrRes.status, 201);
+    const client = (await dcrRes.json()) as { client_id: string };
+    assert.ok(client.client_id.startsWith("nexus_"));
+
+    // 8e. Generate PKCE S256 pair
+    const codeVerifier = crypto.randomBytes(32).toString("base64url");
+    const codeChallenge = crypto.createHash("sha256").update(codeVerifier, "ascii").digest("base64url");
+    const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+
+    // 8f. GET consent page escapes client_name and provides CSRF token
+    const consentRes = await fetch(
+      `${oauthBase}/oauth/authorize?client_id=${encodeURIComponent(client.client_id)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&state=xyz123&scope=mcp&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256`
+    );
+    assert.equal(consentRes.status, 200);
+    const consentHtml = await consentRes.text();
+    assert.ok(!consentHtml.includes("<script>alert(1)</script>"));
+    assert.ok(consentHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    const csrfMatch = consentHtml.match(/name="csrf" value="([^"]+)"/);
+    assert.ok(csrfMatch);
+    const csrf = csrfMatch[1];
+
+    // 8g. Wrong owner passphrase is rejected (401)
+    const badApprove = await fetch(`${oauthBase}/oauth/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        csrf,
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        state: "xyz123",
+        scope: "mcp",
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+        action: "approve",
+        passphrase: "wrong-passphrase-value",
+      }),
+    });
+    assert.equal(badApprove.status, 401);
+    const retryHtml = await badApprove.text();
+    const csrfMatch2 = retryHtml.match(/name="csrf" value="([^"]+)"/);
+    assert.ok(csrfMatch2);
+
+    // 8h. Valid owner passphrase issues single-use auth code redirect
+    const goodApprove = await fetch(`${oauthBase}/oauth/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        csrf: csrfMatch2[1],
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        state: "xyz123",
+        scope: "mcp",
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+        action: "approve",
+        passphrase: token,
+      }),
+    });
+    assert.equal(goodApprove.status, 302);
+    const loc = new URL(goodApprove.headers.get("location") || "");
+    assert.equal(loc.searchParams.get("state"), "xyz123");
+    const authCode = loc.searchParams.get("code") || "";
+    assert.ok(authCode.length > 20);
+
+    // 8i. Wrong PKCE code_verifier rejected and burns single-use code
+    const badToken = await fetch(`${oauthBase}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: authCode,
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        code_verifier: crypto.randomBytes(32).toString("base64url"),
+      }),
+    });
+    assert.equal(badToken.status, 400);
+
+    // Re-issue a fresh code for happy-path exchange
+    const consentRes2 = await fetch(
+      `${oauthBase}/oauth/authorize?client_id=${encodeURIComponent(client.client_id)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&state=ok1&scope=mcp&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256`
+    );
+    const csrf3 = (await consentRes2.text()).match(/name="csrf" value="([^"]+)"/)![1];
+    const okApprove = await fetch(`${oauthBase}/oauth/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        csrf: csrf3,
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        state: "ok1",
+        scope: "mcp",
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+        action: "approve",
+        passphrase: token,
+      }),
+    });
+    const okCode = new URL(okApprove.headers.get("location") || "").searchParams.get("code") || "";
+
+    const tokenRes = await fetch(`${oauthBase}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: okCode,
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
+      }),
+    });
+    assert.equal(tokenRes.status, 200);
+    const tokens = (await tokenRes.json()) as {
+      access_token: string;
+      refresh_token: string;
+      token_type: string;
+    };
+    assert.equal(tokens.token_type, "Bearer");
+
+    // 8j. Call /mcp with issued OAuth access_token
+    const oauthMcp = await fetch(`${oauthBase}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokens.access_token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 201,
+        method: "tools/call",
+        params: { name: "list_projects", arguments: {} },
+      }),
+    });
+    assert.equal(oauthMcp.status, 200);
+    const oauthJson = (await oauthMcp.json()) as RpcResp;
+    assert.equal(JSON.parse(oauthJson.result?.content?.[0].text ?? "{}").projects.length, 1);
+
+    // 8k. Rotate refresh token and ensure old refresh token cannot be replayed
+    const refreshRes = await fetch(`${oauthBase}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+        client_id: client.client_id,
+      }),
+    });
+    assert.equal(refreshRes.status, 200);
+    const rotated = (await refreshRes.json()) as { access_token: string; refresh_token: string };
+    assert.notEqual(rotated.refresh_token, tokens.refresh_token);
+
+    const replayRefresh = await fetch(`${oauthBase}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+        client_id: client.client_id,
+      }),
+    });
+    assert.equal(replayRefresh.status, 400);
+
+    // 8l. Ensure no secrets, auth codes, or OAuth tokens leaked into audit log
+    const finalAudit = fs.readFileSync(auditLogPath, "utf8");
+    for (const secretVal of [token, authCode, okCode, codeVerifier, tokens.access_token, tokens.refresh_token, rotated.access_token, rotated.refresh_token]) {
+      assert.ok(!finalAudit.includes(secretVal), "Audit log must not contain secret/token/code");
+    }
+
+    console.log("PASS 8: Local OAuth 2.1 + PKCE S256 + DCR (discovery, XSS escape, single-use code, refresh rotation, zero audit leaks)");
+  } finally {
+    await new Promise<void>((resolve) => oauthServer.close(() => resolve()));
+  }
+
+  console.log("\nALL 8 nexus-mcp Phase 2, 3 & OAuth 2.1 tests passed.");
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
