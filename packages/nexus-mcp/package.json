@@ -1,6 +1,6 @@
 {
   "name": "ai-nexus-mcp",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "mcpName": "io.github.veyorastudio1-ship-it-AI/ai-nexus-mcp",
   "description": "Local-first MCP server for AI Nexus with allowlist, pending handoff queue, and audit logging.",
   "type": "module",

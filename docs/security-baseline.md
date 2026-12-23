@@ -1,6 +1,6 @@
 # Security Baseline
 
-## Current Safeguards (`v0.3.1`)
+## Current Safeguards (`v0.4.0`)
 
 The following baseline controls are implemented and covered by automated checks:
 

@@ -1,4 +1,4 @@
-# AI Nexus — Architecture (`v0.3.1`)
+# AI Nexus — Architecture (`v0.4.0`)
 
 ## Goals
 
@@ -7,7 +7,7 @@
 - Modular, opt-in integrations controlled by the user.
 - Cross-platform-friendly data model decoupled from provider-specific logic.
 
-## Implemented Components (`v0.3.1`)
+## Implemented Components (`v0.4.0`)
 
 ### Desktop Application (`apps/desktop`)
 Tauri 2 desktop shell with a React 19 + TypeScript user interface. Provides:

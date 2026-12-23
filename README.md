@@ -5,7 +5,7 @@
 AI Nexus is an open-source, local-first desktop workspace that organizes your projects, memory, and reference knowledge in SQLite and lets you selectively share context across AI tools — with no mandatory AI Nexus server or account.
 
 - **Website:** [https://ai-nexus-website.netlify.app/](https://ai-nexus-website.netlify.app/)
-- **Latest Release (Windows x64):** [Download v0.3.1 (`.exe` / `.msi`)](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/tag/v0.3.1)
+- **Latest Release (Windows x64):** [Download v0.4.0 (`.exe` / `.msi`)](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/tag/v0.4.0)
 - **MCP Server:** [`packages/nexus-mcp`](packages/nexus-mcp/README.md) (read-only STDIO & opt-in local HTTP)
 - **License:** [Apache-2.0](LICENSE)
 
@@ -18,7 +18,7 @@ AI Nexus is an open-source, local-first desktop workspace that organizes your pr
 | Category | Local-first AI workspace, context management & MCP server |
 | Platform | Windows 10/11 (`x64`, signed NSIS `.exe` and `.msi` installers) |
 | Tech Stack | Tauri 2, React 19, TypeScript, SQLite, Node.js `>=22.5` (for `nexus-mcp`) |
-| Current Release | `v0.3.1` (includes signed in-app auto-updater) |
+| Current Release | `v0.4.0` (in-app ChatGPT Web OAuth tunnel + signed auto-updater) |
 | Data Storage | Local SQLite database on your device (no mandatory cloud) |
 | License | Apache License 2.0 |
 | Creator | D. Khairul Amar ([AUTHORS.md](AUTHORS.md)) |
@@ -27,8 +27,8 @@ AI Nexus is an open-source, local-first desktop workspace that organizes your pr
 
 ## Download & Install (Windows)
 
-1. Open the [latest GitHub Release (`v0.3.1`)](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/latest).
-2. Download `AI.Nexus_0.3.1_x64-setup.exe` (recommended) or `AI.Nexus_0.3.1_x64_en-US.msi`.
+1. Open the [latest GitHub Release (`v0.4.0`)](https://github.com/veyorastudio1-ship-it-AI/ai-nexus-project/releases/latest).
+2. Download `AI.Nexus_0.4.0_x64-setup.exe` (recommended) or `AI.Nexus_0.4.0_x64_en-US.msi`.
 3. Install and launch **AI Nexus**.
 
 Future versions include **signed 1-click in-app updates** powered by `tauri-plugin-updater` and a signed `latest.json` release manifest, so you do not need to reinstall manually after `v0.3.0+`.
@@ -170,17 +170,16 @@ ai-nexus-project/
 
 ## Roadmap
 
-### Completed (`v0.3.1`)
+### Completed (`v0.4.0`)
 - Local-first desktop workspace (AI Playground, Project Hub, Shared Memory, Knowledge Library, AI Bridge, Project Import)
 - Dedicated **Plugin** hub page in sidebar
-- Zero-dependency `nexus-mcp` server (read-only STDIO, pending handoff approval queue, audit log, opt-in local HTTP + local OAuth 2.1 PKCE/DCR for ChatGPT Web)
+- Zero-dependency `nexus-mcp` server (read-only STDIO, pending handoff approval queue, audit log, opt-in local HTTP + local OAuth 2.1 PKCE/DCR, bundled in-app 1-click ChatGPT Web tunnel control)
 - Signed Tauri 2 auto-updater with GitHub Releases `latest.json`
 
 ### Planned
 - Publish `nexus-mcp` to npm and the Official MCP Registry
 - Website SEO/GEO metadata update (`sitemap.xml`, `robots.txt`, `llms.txt`, JSON-LD)
 - Expanded validation with external MCP clients and broader platform support
-- In-app 1-click ChatGPT Web / OAuth tunnel control button (v0.4.0, no terminal required)
 - Optional future considerations: live SQLite encryption (SQLCipher) and Windows OV/EV code signing
 
 Roadmap priorities may change as development progresses and community feedback is received.

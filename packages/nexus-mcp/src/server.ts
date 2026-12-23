@@ -19,7 +19,7 @@ const SUPPORTED_PROTOCOL_VERSIONS = [
 
 const SERVER_INFO = {
   name: "ai-nexus-mcp",
-  version: "0.3.1",
+  version: "0.4.0",
 };
 
 export interface RequestMeta {
