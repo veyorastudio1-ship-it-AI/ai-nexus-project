@@ -6,9 +6,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
-use tauri::{command, AppHandle, Manager};
+use tauri::{command, AppHandle, Manager, RunEvent, State};
 use url::Url;
 
 const SERVICE_NAME: &str = "ai-nexus-api-keys";
@@ -731,8 +735,446 @@ fn save_mcp_http_config(app: AppHandle, config: McpHttpConfig) -> Result<McpHttp
     Ok(sanitized)
 }
 
+
+const CLOUDFLARED_EXE_NAME: &str = if cfg!(windows) {
+    "cloudflared.exe"
+} else {
+    "cloudflared"
+};
+
+const NODE_EXE_NAME: &str = if cfg!(windows) {
+    "node.exe"
+} else {
+    "node"
+};
+
+struct TunnelInner {
+    status: String,
+    mcp_url: Option<String>,
+    error: Option<String>,
+    cf_child: Option<Child>,
+    mcp_child: Option<Child>,
+    generation: u64,
+}
+
+impl Default for TunnelInner {
+    fn default() -> Self {
+        Self {
+            status: "stopped".to_string(),
+            mcp_url: None,
+            error: None,
+            cf_child: None,
+            mcp_child: None,
+            generation: 0,
+        }
+    }
+}
+
+#[derive(Default)]
+struct TunnelState(Arc<Mutex<TunnelInner>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatGptTunnelStatus {
+    status: String,
+    mcp_url: Option<String>,
+    error: Option<String>,
+    cloudflared_found: bool,
+    mcp_server_found: bool,
+    node_found: bool,
+    tools_dir: String,
+}
+
+fn hide_console_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cmd;
+    }
+}
+
+fn kill_child(slot: &mut Option<Child>) {
+    if let Some(mut child) = slot.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn stop_tunnel_inner(shared: &Arc<Mutex<TunnelInner>>) {
+    if let Ok(mut inner) = shared.lock() {
+        inner.generation = inner.generation.wrapping_add(1);
+        kill_child(&mut inner.mcp_child);
+        kill_child(&mut inner.cf_child);
+        inner.status = "stopped".to_string();
+        inner.mcp_url = None;
+        inner.error = None;
+    }
+}
+
+fn find_in_path(exe_name: &str) -> Option<PathBuf> {
+    let paths = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&paths) {
+        let candidate = dir.join(exe_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn search_ancestors(start: &Path, relative: &[&str], max_depth: usize) -> Option<PathBuf> {
+    let mut current: Option<&Path> = Some(start);
+    for _ in 0..max_depth {
+        let dir = current?;
+        let mut candidate = dir.to_path_buf();
+        for part in relative {
+            candidate.push(part);
+        }
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        current = dir.parent();
+    }
+    None
+}
+
+fn resolve_tools_dir(app: &AppHandle) -> PathBuf {
+    if let Ok(config_dir) = resolve_mcp_config_dir(app) {
+        return config_dir.join("tools");
+    }
+    PathBuf::from("tools")
+}
+
+fn find_cloudflared(app: &AppHandle) -> Option<PathBuf> {
+    if let Ok(env_path) = std::env::var("CLOUDFLARED_PATH") {
+        let p = PathBuf::from(env_path.trim());
+        if !env_path.trim().is_empty() && p.is_file() {
+            return Some(p);
+        }
+    }
+    let tools_candidate = resolve_tools_dir(app).join(CLOUDFLARED_EXE_NAME);
+    if tools_candidate.is_file() {
+        return Some(tools_candidate);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if let Some(found) = search_ancestors(dir, &["tools", CLOUDFLARED_EXE_NAME], 6) {
+                return Some(found);
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(found) = search_ancestors(&cwd, &["tools", CLOUDFLARED_EXE_NAME], 6) {
+            return Some(found);
+        }
+    }
+    find_in_path(CLOUDFLARED_EXE_NAME)
+}
+
+fn find_mcp_http_js(app: &AppHandle) -> Option<PathBuf> {
+    if let Ok(env_path) = std::env::var("AI_NEXUS_MCP_HTTP_PATH") {
+        let p = PathBuf::from(env_path.trim());
+        if !env_path.trim().is_empty() && p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(res_dir) = app.path().resource_dir() {
+        let candidates = [
+            res_dir.join("nexus-mcp").join("dist").join("http.js"),
+            res_dir.join("resources").join("nexus-mcp").join("dist").join("http.js"),
+        ];
+        for candidate in candidates {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if let Some(found) = search_ancestors(dir, &["packages", "nexus-mcp", "dist", "http.js"], 6) {
+                return Some(found);
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(found) = search_ancestors(&cwd, &["packages", "nexus-mcp", "dist", "http.js"], 6) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn find_node() -> Option<PathBuf> {
+    if let Ok(env_path) = std::env::var("AI_NEXUS_NODE_PATH") {
+        let p = PathBuf::from(env_path.trim());
+        if !env_path.trim().is_empty() && p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(found) = find_in_path(NODE_EXE_NAME) {
+        return Some(found);
+    }
+    #[cfg(windows)]
+    {
+        for raw in [
+            r"C:\Program Files\nodejs\node.exe",
+            r"C:\Program Files (x86)\nodejs\node.exe",
+        ] {
+            let p = PathBuf::from(raw);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn extract_trycloudflare_origin(line: &str) -> Option<String> {
+    const PREFIX: &str = "https://";
+    const SUFFIX: &str = ".trycloudflare.com";
+    let lower = line.to_ascii_lowercase();
+    let mut search = lower.as_str();
+    while let Some(idx) = search.find(PREFIX) {
+        let after = &search[idx + PREFIX.len()..];
+        if let Some(end) = after.find(SUFFIX) {
+            let sub = &after[..end];
+            if !sub.is_empty()
+                && sub.len() <= 80
+                && sub
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            {
+                return Some(format!("{PREFIX}{sub}{SUFFIX}"));
+            }
+        }
+        search = after;
+    }
+    None
+}
+
+fn build_tunnel_status(app: &AppHandle, shared: &Arc<Mutex<TunnelInner>>) -> ChatGptTunnelStatus {
+    let tools_dir = resolve_tools_dir(app).to_string_lossy().to_string();
+    let cloudflared_found = find_cloudflared(app).is_some();
+    let mcp_server_found = find_mcp_http_js(app).is_some();
+    let node_found = find_node().is_some();
+
+    let (status, mcp_url, error) = match shared.lock() {
+        Ok(mut inner) => {
+            if let Some(child) = inner.cf_child.as_mut() {
+                if let Ok(Some(_)) = child.try_wait() {
+                    inner.cf_child = None;
+                    kill_child(&mut inner.mcp_child);
+                    if inner.status == "running" || inner.status == "starting" {
+                        inner.status = "error".to_string();
+                        inner.mcp_url = None;
+                        inner.error = Some("Cloudflare Tunnel stopped unexpectedly.".to_string());
+                    }
+                }
+            }
+            if let Some(child) = inner.mcp_child.as_mut() {
+                if let Ok(Some(_)) = child.try_wait() {
+                    inner.mcp_child = None;
+                    kill_child(&mut inner.cf_child);
+                    if inner.status == "running" || inner.status == "starting" {
+                        inner.status = "error".to_string();
+                        inner.mcp_url = None;
+                        inner.error = Some("Local MCP HTTP server stopped unexpectedly.".to_string());
+                    }
+                }
+            }
+            (inner.status.clone(), inner.mcp_url.clone(), inner.error.clone())
+        }
+        Err(_) => (
+            "error".to_string(),
+            None,
+            Some("Failed to lock tunnel state.".to_string()),
+        ),
+    };
+
+    ChatGptTunnelStatus {
+        status,
+        mcp_url,
+        error,
+        cloudflared_found,
+        mcp_server_found,
+        node_found,
+        tools_dir,
+    }
+}
+
+#[command]
+fn get_chatgpt_tunnel_status(
+    app: AppHandle,
+    state: State<'_, TunnelState>,
+) -> Result<ChatGptTunnelStatus, String> {
+    Ok(build_tunnel_status(&app, &state.0))
+}
+
+#[command]
+fn start_chatgpt_tunnel(
+    app: AppHandle,
+    state: State<'_, TunnelState>,
+) -> Result<ChatGptTunnelStatus, String> {
+    let config = get_mcp_http_config(app.clone())?;
+    if !config.enabled {
+        return Err("Enable and save Local HTTP MCP settings first.".to_string());
+    }
+    if config.bearer_token.trim().len() < MIN_BEARER_TOKEN_LEN {
+        return Err("Bearer token must be at least 32 characters.".to_string());
+    }
+    let cloudflared_bin = find_cloudflared(&app)
+        .ok_or_else(|| "cloudflared not found. Download it from Cloudflare Releases first.".to_string())?;
+    let mcp_http_js = find_mcp_http_js(&app)
+        .ok_or_else(|| "nexus-mcp dist/http.js was not found.".to_string())?;
+    let node_bin = find_node()
+        .ok_or_else(|| "Node.js (v22.5+) was not found in PATH.".to_string())?;
+
+    let port = config.port;
+    let shared = state.0.clone();
+
+    let mut cf_cmd = Command::new(&cloudflared_bin);
+    cf_cmd
+        .args([
+            "tunnel",
+            "--protocol",
+            "http2",
+            "--url",
+            &format!("http://127.0.0.1:{port}"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console_window(&mut cf_cmd);
+
+    let mut cf_child = cf_cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start cloudflared: {e}"))?;
+
+    let cf_stdout = cf_child.stdout.take();
+    let cf_stderr = cf_child.stderr.take();
+
+    let generation = {
+        let mut inner = shared
+            .lock()
+            .map_err(|_| "Failed to lock tunnel state.".to_string())?;
+        inner.generation = inner.generation.wrapping_add(1);
+        kill_child(&mut inner.mcp_child);
+        kill_child(&mut inner.cf_child);
+        inner.cf_child = Some(cf_child);
+        inner.status = "starting".to_string();
+        inner.mcp_url = None;
+        inner.error = None;
+        inner.generation
+    };
+
+    let spawn_reader = |reader: Box<dyn std::io::Read + Send>| {
+        let shared_ref = shared.clone();
+        let node_path = node_bin.clone();
+        let http_js_path = mcp_http_js.clone();
+        let cfg_dir = resolve_mcp_config_dir(&app).ok();
+        thread::spawn(move || {
+            let buffered = BufReader::new(reader);
+            for line_result in buffered.lines() {
+                let line = match line_result {
+                    Ok(l) => l,
+                    Err(_) => break,
+                };
+                if let Some(origin) = extract_trycloudflare_origin(&line) {
+                    let should_spawn = {
+                        match shared_ref.lock() {
+                            Ok(inner) => {
+                                inner.generation == generation
+                                    && inner.mcp_child.is_none()
+                                    && inner.status == "starting"
+                            }
+                            Err(_) => false,
+                        }
+                    };
+                    if !should_spawn {
+                        break;
+                    }
+
+                    let mut mcp_cmd = Command::new(&node_path);
+                    mcp_cmd
+                        .arg(&http_js_path)
+                        .arg("--port")
+                        .arg(port.to_string())
+                        .arg("--public-url")
+                        .arg(&origin)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    if let Some(ref dir) = cfg_dir {
+                        mcp_cmd.env("AI_NEXUS_DB_PATH", dir.join(DB_FILENAME));
+                        mcp_cmd.env("AI_NEXUS_ALLOWLIST_PATH", dir.join(MCP_ALLOWLIST_FILENAME));
+                        mcp_cmd.env("AI_NEXUS_AUDIT_LOG_PATH", dir.join(MCP_AUDIT_LOG_FILENAME));
+                        mcp_cmd.env("AI_NEXUS_HTTP_CONFIG_PATH", dir.join(MCP_HTTP_CONFIG_FILENAME));
+                    }
+                    if let Some(parent) = http_js_path.parent().and_then(|p| p.parent()) {
+                        mcp_cmd.current_dir(parent);
+                    }
+                    hide_console_window(&mut mcp_cmd);
+
+                    match mcp_cmd.spawn() {
+                        Ok(mcp_child) => {
+                            if let Ok(mut inner) = shared_ref.lock() {
+                                if inner.generation == generation {
+                                    inner.mcp_child = Some(mcp_child);
+                                    inner.mcp_url = Some(format!("{origin}/mcp"));
+                                    inner.status = "running".to_string();
+                                    inner.error = None;
+                                } else {
+                                    let mut extra = Some(mcp_child);
+                                    kill_child(&mut extra);
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            if let Ok(mut inner) = shared_ref.lock() {
+                                if inner.generation == generation {
+                                    kill_child(&mut inner.cf_child);
+                                    inner.status = "error".to_string();
+                                    inner.mcp_url = None;
+                                    inner.error = Some(format!(
+                                        "Failed to start local MCP HTTP server: {err}"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        });
+    };
+
+    if let Some(stdout) = cf_stdout {
+        spawn_reader(Box::new(stdout));
+    }
+    if let Some(stderr) = cf_stderr {
+        spawn_reader(Box::new(stderr));
+    }
+
+    Ok(build_tunnel_status(&app, &shared))
+}
+
+#[command]
+fn stop_chatgpt_tunnel(
+    app: AppHandle,
+    state: State<'_, TunnelState>,
+) -> Result<ChatGptTunnelStatus, String> {
+    stop_tunnel_inner(&state.0);
+    Ok(build_tunnel_status(&app, &state.0))
+}
+
 fn main() {
     tauri::Builder::default()
+        .manage(TunnelState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -751,8 +1193,18 @@ fn main() {
             get_mcp_audit_logs,
             clear_mcp_audit_logs,
             get_mcp_http_config,
-            save_mcp_http_config
+            save_mcp_http_config,
+            get_chatgpt_tunnel_status,
+            start_chatgpt_tunnel,
+            stop_chatgpt_tunnel
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running AI Nexus");
+        .build(tauri::generate_context!())
+        .expect("error while building AI Nexus")
+        .run(|app_handle, event| {
+            if matches!(event, RunEvent::Exit) {
+                if let Some(state) = app_handle.try_state::<TunnelState>() {
+                    stop_tunnel_inner(&state.0);
+                }
+            }
+        });
 }

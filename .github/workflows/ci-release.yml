@@ -74,6 +74,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Build bundled nexus-mcp server
+        working-directory: packages/nexus-mcp
+        run: npm run build
       - name: Build signed Windows installers (NSIS & MSI)
         run: npm run tauri build
         env:

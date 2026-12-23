@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   Copy,
@@ -7,8 +7,11 @@ import {
   Globe,
   KeyRound,
   Monitor,
+  ExternalLink,
+  Play,
   Plug,
   RefreshCw,
+  Square,
   Save,
   ShieldCheck,
   Terminal,
@@ -17,11 +20,16 @@ import {
 } from "lucide-react";
 import type { McpHandoff, Project } from "../lib/database";
 import { getProjectContext } from "../lib/database";
-import type {
-  McpAllowlist,
-  McpAuditEntry,
-  McpConfigPaths,
-  McpHttpConfig,
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  getChatGptTunnelStatus,
+  startChatGptTunnel,
+  stopChatGptTunnel,
+  type ChatGptTunnelStatus,
+  type McpAllowlist,
+  type McpAuditEntry,
+  type McpConfigPaths,
+  type McpHttpConfig,
 } from "../lib/mcp";
 import type { TranslationKey } from "../i18n";
 
@@ -154,6 +162,83 @@ export default function PluginHub(props: PluginHubProps) {
 
   const [tab, setTab] = useState<PluginTab>("connectors");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [tunnelStatus, setTunnelStatus] = useState<ChatGptTunnelStatus | null>(null);
+  const [tunnelBusy, setTunnelBusy] = useState(false);
+  const [tunnelActionError, setTunnelActionError] = useState("");
+  const [tunnelUrlCopied, setTunnelUrlCopied] = useState(false);
+
+  useEffect(() => {
+    if (tab !== "activity") return;
+    let active = true;
+    async function refreshTunnel() {
+      try {
+        const next = await getChatGptTunnelStatus();
+        if (active) setTunnelStatus(next);
+      } catch {
+        // Ignore outside Tauri runtime
+      }
+    }
+    void refreshTunnel();
+    const timer = window.setInterval(() => {
+      void refreshTunnel();
+    }, 1500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [tab]);
+
+  const hasChatGptOrigin = mcpHttpOriginsText
+    .split(",")
+    .map((item) => item.trim().replace(/\/+$/, "").toLowerCase())
+    .includes("https://chatgpt.com");
+
+  function handleAddChatGptOrigin() {
+    const existing = mcpHttpOriginsText
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (!existing.some((o) => o.replace(/\/+$/, "").toLowerCase() === "https://chatgpt.com")) {
+      setMcpHttpOriginsText([...existing, "https://chatgpt.com"].join(", "));
+    }
+  }
+
+  async function handleStartTunnel() {
+    setTunnelBusy(true);
+    setTunnelActionError("");
+    try {
+      const next = await startChatGptTunnel();
+      setTunnelStatus(next);
+    } catch (error) {
+      setTunnelActionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setTunnelBusy(false);
+    }
+  }
+
+  async function handleStopTunnel() {
+    setTunnelBusy(true);
+    setTunnelActionError("");
+    try {
+      const next = await stopChatGptTunnel();
+      setTunnelStatus(next);
+    } catch (error) {
+      setTunnelActionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setTunnelBusy(false);
+    }
+  }
+
+  async function handleCopyTunnelUrl() {
+    if (!tunnelStatus?.mcpUrl) return;
+    try {
+      await navigator.clipboard.writeText(tunnelStatus.mcpUrl);
+      setTunnelUrlCopied(true);
+      window.setTimeout(() => setTunnelUrlCopied(false), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
   const [quickProjectId, setQuickProjectId] = useState<string>("");
   const [quickCopyStatus, setQuickCopyStatus] = useState("");
 
@@ -811,6 +896,128 @@ export default function PluginHub(props: PluginHubProps) {
             {mcpHttpError && (
               <div className="playground-error" role="alert">{mcpHttpError}</div>
             )}
+            <div className="settings-mcp-tunnel-box">
+              <div className="settings-mcp-tunnel-header">
+                <div>
+                  <h4>{t("settings.mcp.tunnelTitle")}</h4>
+                  <p>{t("settings.mcp.tunnelDescription")}</p>
+                </div>
+                <span
+                  className={`settings-mcp-tunnel-badge status-${tunnelStatus?.status ?? "stopped"}`}
+                >
+                  {tunnelStatus?.status === "running"
+                    ? t("settings.mcp.tunnelStatusRunning")
+                    : tunnelStatus?.status === "starting"
+                      ? t("settings.mcp.tunnelStatusStarting")
+                      : tunnelStatus?.status === "error"
+                        ? t("settings.mcp.tunnelStatusError")
+                        : t("settings.mcp.tunnelStatusStopped")}
+                </span>
+              </div>
+
+              {!hasChatGptOrigin && (
+                <div className="settings-mcp-tunnel-warn">
+                  <span>{t("settings.mcp.tunnelAddOriginHint")}</span>
+                  <button
+                    type="button"
+                    className="settings-mcp-mini-btn"
+                    onClick={handleAddChatGptOrigin}
+                  >
+                    {t("settings.mcp.tunnelAddOriginBtn")}
+                  </button>
+                </div>
+              )}
+
+              {tunnelStatus && !tunnelStatus.cloudflaredFound && (
+                <div className="settings-mcp-tunnel-warn">
+                  <span>
+                    {t("settings.mcp.tunnelMissingCloudflared")}{" "}
+                    <code>{tunnelStatus.toolsDir}</code>
+                  </span>
+                  <button
+                    type="button"
+                    className="settings-mcp-mini-btn"
+                    onClick={() =>
+                      void openUrl("https://github.com/cloudflare/cloudflared/releases/latest")
+                    }
+                  >
+                    <ExternalLink size={13} />
+                    {t("settings.mcp.tunnelDownloadCloudflared")}
+                  </button>
+                </div>
+              )}
+
+              {tunnelStatus && !tunnelStatus.nodeFound && (
+                <div className="playground-error" role="alert">
+                  {t("settings.mcp.tunnelMissingNode")}
+                </div>
+              )}
+
+              {tunnelStatus && !tunnelStatus.mcpServerFound && (
+                <div className="playground-error" role="alert">
+                  {t("settings.mcp.tunnelMissingServer")}
+                </div>
+              )}
+
+              <div className="settings-backup-actions">
+                {tunnelStatus?.status === "running" || tunnelStatus?.status === "starting" ? (
+                  <button
+                    type="button"
+                    className="settings-backup-button"
+                    disabled={tunnelBusy}
+                    onClick={() => void handleStopTunnel()}
+                  >
+                    <Square size={14} />
+                    {t("settings.mcp.tunnelStop")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="settings-backup-button primary"
+                    disabled={
+                      tunnelBusy ||
+                      !mcpHttpConfig.enabled ||
+                      mcpHttpConfig.bearerToken.trim().length < 32
+                    }
+                    onClick={() => void handleStartTunnel()}
+                  >
+                    <Play size={14} />
+                    {t("settings.mcp.tunnelStart")}
+                  </button>
+                )}
+              </div>
+
+              {(!mcpHttpConfig.enabled || mcpHttpConfig.bearerToken.trim().length < 32) && (
+                <p className="settings-mcp-tunnel-note">{t("settings.mcp.tunnelEnableFirst")}</p>
+              )}
+
+              {tunnelStatus?.mcpUrl && (
+                <div className="settings-mcp-field">
+                  <span>{t("settings.mcp.tunnelUrlLabel")}</span>
+                  <div className="settings-mcp-token-row">
+                    <input type="text" readOnly value={tunnelStatus.mcpUrl} />
+                    <button
+                      type="button"
+                      className="settings-mcp-mini-btn"
+                      onClick={() => void handleCopyTunnelUrl()}
+                    >
+                      {tunnelUrlCopied ? <Check size={13} /> : <Copy size={13} />}
+                      {tunnelUrlCopied
+                        ? t("settings.mcp.tunnelCopiedUrl")
+                        : t("settings.mcp.tunnelCopyUrl")}
+                    </button>
+                  </div>
+                  <p className="settings-mcp-tunnel-note">{t("settings.mcp.tunnelNote")}</p>
+                </div>
+              )}
+
+              {(tunnelActionError || tunnelStatus?.error) && (
+                <div className="playground-error" role="alert">
+                  {tunnelActionError || tunnelStatus?.error}
+                </div>
+              )}
+            </div>
+
             {mcpPaths?.httpConfigPath && (
               <div className="settings-mcp-meta">
                 <strong>{t("settings.mcp.httpConfigPath")}</strong>{" "}

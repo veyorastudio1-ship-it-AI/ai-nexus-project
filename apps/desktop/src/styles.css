@@ -3061,3 +3061,81 @@ footer{border-top:1px solid #202a3e;padding:17px 42px;color:#62718a;font-size:8p
   font-size: 12px;
   color: #64748b;
 }
+
+.settings-mcp-tunnel-box {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-mcp-tunnel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-mcp-tunnel-header h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-mcp-tunnel-header p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.settings-mcp-tunnel-badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.8);
+  color: #cbd5e1;
+}
+
+.settings-mcp-tunnel-badge.status-running {
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(6, 78, 59, 0.55);
+  color: #6ee7b7;
+}
+
+.settings-mcp-tunnel-badge.status-starting {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(120, 53, 15, 0.5);
+  color: #fcd34d;
+}
+
+.settings-mcp-tunnel-badge.status-error {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(127, 29, 29, 0.5);
+  color: #fecaca;
+}
+
+.settings-mcp-tunnel-warn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(120, 53, 15, 0.28);
+  font-size: 12px;
+}
+
+.settings-mcp-tunnel-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.8;
+}

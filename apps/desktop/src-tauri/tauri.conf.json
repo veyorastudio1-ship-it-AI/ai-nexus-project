@@ -36,7 +36,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "../../../packages/nexus-mcp/dist": "nexus-mcp/dist"
+    }
   },
   "plugins": {
     "updater": {

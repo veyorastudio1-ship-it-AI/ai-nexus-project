@@ -91,3 +91,27 @@ export async function saveMcpHttpConfig(
 ): Promise<McpHttpConfig> {
   return invoke<McpHttpConfig>("save_mcp_http_config", { config });
 }
+
+export type ChatGptTunnelPhase = "stopped" | "starting" | "running" | "error";
+
+export interface ChatGptTunnelStatus {
+  status: ChatGptTunnelPhase;
+  mcpUrl: string | null;
+  error: string | null;
+  cloudflaredFound: boolean;
+  mcpServerFound: boolean;
+  nodeFound: boolean;
+  toolsDir: string;
+}
+
+export async function getChatGptTunnelStatus(): Promise<ChatGptTunnelStatus> {
+  return invoke<ChatGptTunnelStatus>("get_chatgpt_tunnel_status");
+}
+
+export async function startChatGptTunnel(): Promise<ChatGptTunnelStatus> {
+  return invoke<ChatGptTunnelStatus>("start_chatgpt_tunnel");
+}
+
+export async function stopChatGptTunnel(): Promise<ChatGptTunnelStatus> {
+  return invoke<ChatGptTunnelStatus>("stop_chatgpt_tunnel");
+}
