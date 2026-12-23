@@ -47,7 +47,45 @@ Running from source without building is also supported on Node.js 22.5+ (`npm st
 2. **Local Streamable HTTP (opt-in)** — `npm run start:http` (`node src/http.ts`)
    - Disabled by default. Enable and generate a Bearer token in **AI Nexus Settings → MCP Access**.
    - Binds strictly to `127.0.0.1` (default port `39120`), enforces constant-time Bearer token auth, Origin allowlist checks, `application/json`, and a 256 KB body limit.
-   - For browser clients (ChatGPT Web / Claude Web), put this endpoint behind your own **HTTPS tunnel** (e.g., Cloudflare Tunnel or ngrok) and never expose raw HTTP to the public internet.
+   - Includes zero-dependency local **OAuth 2.1 + PKCE (`S256`) + Dynamic Client Registration (DCR)** so browser clients like **ChatGPT Web** can connect via your own free HTTPS tunnel without exposing raw HTTP to the public internet.
+
+## Connect to ChatGPT Web (Free Local OAuth 2.1)
+
+No hosted AI Nexus server or paid subscription is needed — everything runs locally on your own computer.
+
+### Prerequisites
+1. In **AI Nexus → Plugin → Log & HTTP**:
+   - Enable **Aktifkan endpoint HTTP lokal MCP** (default port `39120`).
+   - Generate or keep your **Bearer Token** (at least 32 characters). This token also acts as your owner passphrase on the OAuth consent page — **never share it**.
+   - Set **Allowed Browser Origins** to `https://chatgpt.com` (comma-separated if adding more, e.g. `https://chatgpt.com, https://claude.ai`), then click **Simpan Pengaturan HTTP**.
+2. Download the official free **`cloudflared`** binary from [Cloudflare Releases](https://github.com/cloudflare/cloudflared/releases/latest) and place it in `tools/cloudflared.exe` (or install it in your `PATH`).
+
+### Option A — 1-Click Launcher (Windows)
+Double-click **`packages/nexus-mcp/scripts/start-chatgpt-mcp.cmd`** (or run `npm run start:chatgpt` inside `packages/nexus-mcp`).
+
+It automatically:
+- Starts a free Cloudflare Quick Tunnel (`--protocol http2`) to `http://127.0.0.1:39120`.
+- Starts `nexus-mcp` with the matching `--public-url`.
+- Prints and copies your temporary `https://xxxx.trycloudflare.com/mcp` URL to the clipboard.
+
+### Option B — Manual (Two Terminals)
+1. Terminal 1:
+   ```powershell
+   cloudflared tunnel --protocol http2 --url http://127.0.0.1:39120
+   ```
+2. Terminal 2 (replace with the URL printed in Terminal 1):
+   ```powershell
+   node packages\nexus-mcp\dist\http.js --public-url https://xxxx.trycloudflare.com
+   ```
+
+### Add to ChatGPT
+1. Open **ChatGPT → Settings → Connectors / Custom MCP Server**.
+2. **Connection:** choose **Server URL** (not Tunnel) and paste `https://xxxx.trycloudflare.com/mcp`.
+3. **Authentication:** choose **OAuth** (leave advanced settings automatic).
+4. When the **Authorize AI Nexus MCP** page opens in your browser, paste your **AI Nexus Bearer Token** and click **Authorize** once.
+5. Keep the launcher / terminal window open while using ChatGPT. Stopping it immediately closes the tunnel and clears all in-memory OAuth sessions.
+
+> **Note:** Free Quick Tunnel URLs change whenever `cloudflared` restarts, so paste the new `/mcp` URL into ChatGPT when starting a new session.
 
 ## Tools
 
@@ -76,3 +114,5 @@ Controlled write (opt-in only):
 - `AI_NEXUS_AUDIT_LOG_PATH` / `--audit-log <path>`
 - `AI_NEXUS_HTTP_CONFIG_PATH` / `--http-config <path>`
 - `AI_NEXUS_MCP_PORT` / `--port <1024-65535>`
+- `AI_NEXUS_MCP_PUBLIC_URL` / `--public-url <https://...>` — Public HTTPS origin for local OAuth 2.1 issuer/discovery metadata
+- `CLOUDFLARED_PATH` / `--cloudflared <path>` — Custom `cloudflared` path for `start-chatgpt-mcp.mjs`

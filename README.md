@@ -44,7 +44,7 @@ The bundled zero-dependency [`nexus-mcp`](packages/nexus-mcp/README.md) server s
 - **Local STDIO (default)** — read-only SQLite access (`PRAGMA query_only = ON`) with a deny-by-default project allowlist (`mcp-allowlist.json`).
 - **Pending Handoff Queue** — external AI clients can submit structured handoffs via `create_handoff`, which wait in a `pending` queue until you explicitly approve or reject them inside AI Nexus (never overwrites project context directly).
 - **Append-Only Audit Log** — local `mcp-audit.log.jsonl` records allowed and denied MCP requests.
-- **Opt-In Local Streamable HTTP** — disabled by default; binds strictly to `127.0.0.1` with constant-time Bearer token checks, Origin allowlist, `application/json` validation, and a 256 KB body limit.
+- **Opt-In Local Streamable HTTP & OAuth 2.1** — disabled by default; binds strictly to `127.0.0.1` with constant-time Bearer token auth, Origin allowlist, zero-dependency local OAuth 2.1 (`PKCE S256` + DCR), and a 1-click ChatGPT Web launcher (`packages/nexus-mcp/scripts/start-chatgpt-mcp.cmd`). See the [ChatGPT Web setup guide](packages/nexus-mcp/README.md#connect-to-chatgpt-web-free-local-oauth-21).
 
 ### AI Playground
 Work with connected AI providers through a unified workspace.
@@ -96,7 +96,7 @@ No. `nexus-mcp` is deny-by-default: it only exposes projects explicitly added to
 Yes. AI Nexus is licensed under the Apache License 2.0. You only pay third-party AI providers if you choose to connect your own API keys.
 
 **Which AI tools work with AI Nexus?**
-Any AI provider configured in AI Connections, any MCP client (Claude Desktop, Cursor, VS Code) via `nexus-mcp`, and any browser AI via AI Bridge / Quick Handoff Prompt copying.
+Any AI provider configured in AI Connections, local MCP clients (Claude Desktop, Cursor, VS Code) via `nexus-mcp` STDIO, **ChatGPT Web** via free local OAuth 2.1 + Cloudflare Quick Tunnel ([setup guide](packages/nexus-mcp/README.md#connect-to-chatgpt-web-free-local-oauth-21)), and any browser AI via AI Bridge / Quick Handoff Prompt copying.
 
 ---
 
@@ -173,14 +173,15 @@ ai-nexus-project/
 ### Completed (`v0.3.1`)
 - Local-first desktop workspace (AI Playground, Project Hub, Shared Memory, Knowledge Library, AI Bridge, Project Import)
 - Dedicated **Plugin** hub page in sidebar
-- Zero-dependency `nexus-mcp` server (read-only STDIO, pending handoff approval queue, audit log, opt-in local HTTP)
+- Zero-dependency `nexus-mcp` server (read-only STDIO, pending handoff approval queue, audit log, opt-in local HTTP + local OAuth 2.1 PKCE/DCR for ChatGPT Web)
 - Signed Tauri 2 auto-updater with GitHub Releases `latest.json`
 
 ### Planned
 - Publish `nexus-mcp` to npm and the Official MCP Registry
 - Website SEO/GEO metadata update (`sitemap.xml`, `robots.txt`, `llms.txt`, JSON-LD)
 - Expanded validation with external MCP clients and broader platform support
-- Optional future considerations: live SQLite encryption (SQLCipher), Windows OV/EV code signing, and hosted remote MCP with OAuth 2.1
+- In-app 1-click ChatGPT Web / OAuth tunnel control button (v0.4.0, no terminal required)
+- Optional future considerations: live SQLite encryption (SQLCipher) and Windows OV/EV code signing
 
 Roadmap priorities may change as development progresses and community feedback is received.
 

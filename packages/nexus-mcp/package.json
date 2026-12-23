@@ -47,6 +47,7 @@
     "prepublishOnly": "npm run build && npm test",
     "start": "node src/index.ts",
     "start:http": "node src/http.ts",
-    "test": "node scripts/test-mcp.ts"
+    "test": "node scripts/test-mcp.ts",
+    "start:chatgpt": "node scripts/start-chatgpt-mcp.mjs"
   }
 }
