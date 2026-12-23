@@ -60,7 +60,12 @@ No hosted AI Nexus server or paid subscription is needed — everything runs loc
    - Set **Allowed Browser Origins** to `https://chatgpt.com` (comma-separated if adding more, e.g. `https://chatgpt.com, https://claude.ai`), then click **Simpan Pengaturan HTTP**.
 2. Download the official free **`cloudflared`** binary from [Cloudflare Releases](https://github.com/cloudflare/cloudflared/releases/latest) and place it in `tools/cloudflared.exe` (or install it in your `PATH`).
 
-### Option A — 1-Click Launcher (Windows)
+### Option A — In-App 1-Click Button (AI Nexus `v0.4.0+`, Recommended)
+1. Open **AI Nexus → Plugin → Log & HTTP**.
+2. Click **Start ChatGPT MCP** under **ChatGPT Web Quick Connect (1-Click)** (no PowerShell needed; `nexus-mcp` is bundled with the installer).
+3. Click **Copy URL** once the badge turns **Active** (stops automatically when you click **Stop** or close AI Nexus).
+
+### Option B — Standalone 1-Click Script (Windows)
 Double-click **`packages/nexus-mcp/scripts/start-chatgpt-mcp.cmd`** (or run `npm run start:chatgpt` inside `packages/nexus-mcp`).
 
 It automatically:
@@ -68,7 +73,7 @@ It automatically:
 - Starts `nexus-mcp` with the matching `--public-url`.
 - Prints and copies your temporary `https://xxxx.trycloudflare.com/mcp` URL to the clipboard.
 
-### Option B — Manual (Two Terminals)
+### Option C — Manual (Two Terminals)
 1. Terminal 1:
    ```powershell
    cloudflared tunnel --protocol http2 --url http://127.0.0.1:39120
