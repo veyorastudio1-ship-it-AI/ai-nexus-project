@@ -57,14 +57,36 @@ function sendJson(
   res.end(payload);
 }
 
-function sendHtml(res: http.ServerResponse, statusCode: number, html: string): void {
+function safeRedirectOrigin(redirectUri: string): string | undefined {
+  try {
+    const parsed = new URL(redirectUri);
+    const isLoopback =
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "[::1]";
+    if (parsed.protocol === "https:" || (parsed.protocol === "http:" && isLoopback)) {
+      return parsed.origin;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sendHtml(
+  res: http.ServerResponse,
+  statusCode: number,
+  html: string,
+  formActionOrigin?: string
+): void {
+  const formAction = formActionOrigin ? `'self' ${formActionOrigin}` : "'self'";
   res.writeHead(statusCode, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'`,
     "Content-Length": String(Buffer.byteLength(html, "utf8")),
   });
   res.end(html);
@@ -372,6 +394,8 @@ export function createMcpHttpServer(paths: ResolvedNexusPaths, options: HttpServ
           codeChallenge,
           codeChallengeMethod,
         })
+      ,
+        safeRedirectOrigin(redirectUri)
       );
       return;
     }
@@ -419,7 +443,9 @@ export function createMcpHttpServer(paths: ResolvedNexusPaths, options: HttpServ
             codeChallengeMethod,
             errorMessage: "Session expired. Please try authorizing again.",
           })
-        );
+        ,
+        safeRedirectOrigin(redirectUri)
+      );
         return;
       }
 
@@ -461,7 +487,9 @@ export function createMcpHttpServer(paths: ResolvedNexusPaths, options: HttpServ
             codeChallengeMethod,
             errorMessage: "Too many failed attempts. Please wait 5 minutes and try again.",
           })
-        );
+        ,
+        safeRedirectOrigin(redirectUri)
+      );
         return;
       }
 
@@ -488,7 +516,9 @@ export function createMcpHttpServer(paths: ResolvedNexusPaths, options: HttpServ
             codeChallengeMethod,
             errorMessage: "Invalid Bearer token. Copy the exact token from AI Nexus Plugin settings.",
           })
-        );
+        ,
+        safeRedirectOrigin(redirectUri)
+      );
         return;
       }
 

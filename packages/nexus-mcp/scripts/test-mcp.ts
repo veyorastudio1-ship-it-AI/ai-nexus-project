@@ -560,6 +560,8 @@ try {
       `${oauthBase}/oauth/authorize?client_id=${encodeURIComponent(client.client_id)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&state=xyz123&scope=mcp&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256`
     );
     assert.equal(consentRes.status, 200);
+    const cspHeader = consentRes.headers.get("content-security-policy") || "";
+    assert.ok(cspHeader.includes("form-action 'self' https://chatgpt.com"), `Unexpected CSP: ${cspHeader}`);
     const consentHtml = await consentRes.text();
     assert.ok(!consentHtml.includes("<script>alert(1)</script>"));
     assert.ok(consentHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
